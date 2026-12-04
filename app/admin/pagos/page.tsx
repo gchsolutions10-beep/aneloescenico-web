@@ -102,7 +102,7 @@ async function Pagos({ searchParams }: Props) {
       <h2>Por atender ({abiertas.length})</h2>
       {abiertas.length === 0 && <p className="tenue">No hay pagos pendientes.</p>}
       {abiertas.map(({ o, titulo }) => (
-        <article key={o.id} className="panel">
+        <article key={o.id} className="panel por-atender">
           <div className="cab">
             <h3>{o.compradorNombre || "Sin nombre"} · {titulo}</h3>
             <span className={`pastilla${o.estado === "por_confirmar" ? " oro" : ""}`}>{ESTADOS_ORDEN[o.estado]}</span>
@@ -111,15 +111,15 @@ async function Pagos({ searchParams }: Props) {
             {o.detalle.length === 1 ? "Butaca" : "Butacas"} <b>{o.detalle.map((d) => `${d.numero} (${d.zona})`).join(", ")}</b> · Total <b>{usd(o.totalUsd)}</b>
             <span className="tenue"> · {fechaCorta(o.creadoEl)} {hora(o.creadoEl)}</span>
           </p>
-          <div className="tabla"><table>
+          <div className="tabla tarjetas-p"><table>
             <thead><tr><th>Método</th><th>Referencia</th><th>Monto</th><th>Captura</th></tr></thead>
             <tbody>
               {pagosDe(o.id).map((p) => (
                 <tr key={p.id}>
-                  <td>{METODOS[p.metodo]}</td>
-                  <td><b style={{ userSelect: "all" }}>{p.referencia || "—"}</b></td>
-                  <td>{p.montoBs ? <b>{bs(p.montoBs)}</b> : null} <span className="tenue">{usd(p.montoUsd)}</span></td>
-                  <td>{p.capturaUrl ? <a href={p.capturaUrl} target="_blank" rel="noopener">Ver captura ↗</a> : <span className="tenue">Sin captura</span>}</td>
+                  <td data-etq="Método">{METODOS[p.metodo]}</td>
+                  <td data-etq="Referencia"><b style={{ userSelect: "all" }}>{p.referencia || "—"}</b></td>
+                  <td data-etq="Monto">{p.montoBs ? <b>{bs(p.montoBs)}</b> : null} <span className="tenue">{usd(p.montoUsd)}</span></td>
+                  <td data-etq="Captura">{p.capturaUrl ? <a href={p.capturaUrl} target="_blank" rel="noopener">Ver captura ↗</a> : <span className="tenue">Sin captura</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -167,19 +167,19 @@ async function Pagos({ searchParams }: Props) {
           {(q.q || q.funcion || q.canal) && <Link className="btn sec" href="/admin/pagos#compras">Limpiar</Link>}
         </form>
         {cerradas.length === 0 ? <p className="tenue">{q.q || q.funcion || q.canal ? "No hay compras con esa búsqueda." : "Aún no hay ventas."}</p> : (
-          <div className="tabla"><table>
+          <div className="tabla tarjetas-c"><table>
             <thead><tr><th>Fecha</th><th>Comprador</th><th>Función</th><th>Butacas</th><th>Pago</th><th>Total</th><th>Estado</th><th><span className="sr">Enviar</span></th></tr></thead>
             <tbody>
               {cerradas.map((fila) => { const { o, titulo } = fila; return (
                 <tr key={o.id}>
-                  <td style={{ whiteSpace: "nowrap" }}>{fechaCorta(o.creadoEl)}</td>
-                  <td><Link href={`/orden/${o.codigo}`} target="_blank">{o.compradorNombre || "—"}</Link>{o.canal === "taquilla" && <> <span className="pastilla">Taquilla</span></>}{o.telefono && <><br /><span className="tenue" style={{ fontSize: 12.5 }}>{o.telefono}</span></>}</td>
-                  <td>{titulo}</td>
-                  <td>{o.detalle.map((d) => d.numero).join(", ")}</td>
-                  <td>{pagosDe(o.id).map((p) => METODOS[p.metodo]).join(" + ")}</td>
-                  <td>{usd(o.totalUsd)}</td>
-                  <td><span className={`pastilla${o.estado === "pagada" ? " si" : ""}`}>{ESTADOS_ORDEN[o.estado]}</span></td>
-                  <td style={{ textAlign: "right" }}>
+                  <td className="tc-fec" data-etq="Fecha" style={{ whiteSpace: "nowrap" }}>{fechaCorta(o.creadoEl)}</td>
+                  <td className="tc-nom"><Link href={`/orden/${o.codigo}`} target="_blank">{o.compradorNombre || "—"}</Link>{o.canal === "taquilla" && <> <span className="pastilla">Taquilla</span></>}{o.telefono && <><br /><span className="tenue" style={{ fontSize: 12.5 }}>{o.telefono}</span></>}</td>
+                  <td className="tc-fun">{titulo}</td>
+                  <td className="tc-but" data-etq="Butacas">{o.detalle.map((d) => d.numero).join(", ")}</td>
+                  <td className="tc-pag" data-etq="Pago">{pagosDe(o.id).map((p) => METODOS[p.metodo]).join(" + ")}</td>
+                  <td className="tc-tot" data-etq="Total">{usd(o.totalUsd)}</td>
+                  <td className="tc-est"><span className={`pastilla${o.estado === "pagada" ? " si" : ""}`}>{ESTADOS_ORDEN[o.estado]}</span></td>
+                  <td className="tc-acc" style={{ textAlign: "right" }}>
                     {o.estado === "pagada" && (o.telefono
                       ? <a className="btn sec chico" target="_blank" rel="noopener" href={whatsapp(fila)} title="Enviar las entradas por WhatsApp">WhatsApp</a>
                       : <EnviarSinTelefono mensaje={mensaje(fila)} enlace={`${base}/orden/${o.codigo}`} />)}

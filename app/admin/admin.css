@@ -424,3 +424,44 @@ a.cifra:hover { border-color: #cfc5be; transform: translateY(-1px); }
 .adm .filtros-compras { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
 @media (max-width: 860px) { .adm .filtros-compras { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .adm .btn.desactivado { opacity: .45; cursor: not-allowed; }
+
+/* ---------- Compras en el teléfono: una tarjeta por compra ---------- */
+@media (max-width: 720px) {
+  .adm .tarjetas-c { margin: 0 -22px; padding: 0; overflow: visible; }
+  .adm .tarjetas-c thead { display: none; }
+  .adm .tarjetas-c table, .adm .tarjetas-c tbody { display: block; }
+  .adm .tarjetas-c tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "nom nom est" "fun fun fun" "fec but tot" "pag pag pag" "acc acc acc"; gap: 10px 12px; padding: 16px 18px; border-bottom: 1px solid var(--a-linea2); }
+  .adm .tarjetas-c tbody tr:hover td { background: none; }
+  .adm .tarjetas-c td { display: block; padding: 0; border: 0; min-width: 0; white-space: normal !important; background: none; text-align: left !important; }
+  .adm .tarjetas-c td[data-etq]::before { content: attr(data-etq); display: block; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--a-tenue); font-weight: 600; margin-bottom: 3px; }
+  .adm .tarjetas-c .tc-nom { grid-area: nom; font-weight: 600; font-size: 15px; }
+  .adm .tarjetas-c .tc-nom a { word-break: break-word; }
+  .adm .tarjetas-c .tc-est { grid-area: est; justify-self: end; }
+  .adm .tarjetas-c .tc-fun { grid-area: fun; color: var(--a-suave); font-size: 14px; }
+  .adm .tarjetas-c .tc-fec { grid-area: fec; }
+  .adm .tarjetas-c .tc-but { grid-area: but; }
+  .adm .tarjetas-c .tc-tot { grid-area: tot; font-weight: 700; text-align: right !important; }
+  .adm .tarjetas-c .tc-pag { grid-area: pag; }
+  .adm .tarjetas-c .tc-acc { grid-area: acc; }
+  .adm .tarjetas-c .tc-acc:empty { display: none; }
+  .adm .tarjetas-c .tc-acc .acciones { justify-content: stretch !important; flex-wrap: wrap !important; }
+  .adm .tarjetas-c .tc-acc .btn { flex: 1 1 auto; padding: 10px 14px; font-size: 14px; }
+  .adm .tarjetas-c .tc-acc > .btn { display: flex; width: 100%; box-sizing: border-box; }
+  .adm .tarjetas-c .tc-acc input[type="tel"] { flex: 1 1 140px; width: auto !important; }
+  .adm .filtros-compras { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .adm .tarjetas-p { margin: 0; padding: 0; overflow: visible; }
+  .adm .tarjetas-p thead { display: none; }
+  .adm .tarjetas-p table, .adm .tarjetas-p tbody { display: block; }
+  .adm .tarjetas-p tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px; padding: 12px 14px; background: var(--a-sup2); border: 1px solid var(--a-linea); border-radius: 10px; }
+  .adm .tarjetas-p tr + tr { margin-top: 8px; }
+  .adm .tarjetas-p tbody tr:hover td { background: none; }
+  .adm .tarjetas-p td { display: block; padding: 0; border: 0; min-width: 0; background: none; }
+  .adm .tarjetas-p td[data-etq]::before { content: attr(data-etq); display: block; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--a-tenue); font-weight: 600; margin-bottom: 3px; }
+  .adm .por-atender .acciones { align-items: stretch; }
+  .adm .por-atender .acciones > form, .adm .por-atender .acciones > .btn, .adm .por-atender .acciones > a { flex: 1 1 100%; }
+  .adm .por-atender form.acciones { flex-wrap: wrap; }
+  .adm .por-atender form.acciones input { width: 100% !important; flex: 1 1 100%; }
+  .adm .por-atender form .btn, .adm .por-atender .acciones > .btn { width: 100%; padding: 11px 14px; }
+}

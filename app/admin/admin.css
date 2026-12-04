@@ -421,3 +421,6 @@ a.cifra:hover { border-color: #cfc5be; transform: translateY(-1px); }
 .adm .caja-desc { display: flex; justify-content: space-between; font-size: 13.5px; color: var(--a-suave); font-variant-numeric: tabular-nums; }
 .adm .caja-desc span:last-child { color: var(--a-ok); font-weight: 600; }
 .adm .caja-reserva { font-style: normal; color: #8a6100; font-weight: 600; }
+.adm .filtros-compras { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+@media (max-width: 860px) { .adm .filtros-compras { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.adm .btn.desactivado { opacity: .45; cursor: not-allowed; }

@@ -1,9 +1,10 @@
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { Suspense } from "react";
 import Cargando from "@/app/admin/loading";
 import { Ayuda, Resultado } from "@/components/Ayuda";
+import { EnviarSinTelefono } from "@/components/panel/EnviarEntradas";
 import { db, schema } from "@/db";
 import { accionConfirmar, accionRechazar, accionReembolsar } from "@/lib/acciones-taquilla";
 import { exigirEquipo } from "@/lib/sesion";
@@ -14,26 +15,61 @@ export const metadata = { title: "Pagos" };
 type Props = { searchParams: Promise<Record<string, string>> };
 
 const ABIERTAS = ["por_confirmar", "en_conflicto", "reembolso_pendiente"];
+const CERRADAS = ["pagada", "rechazada", "reembolsada"];
+const POR_PAGINA = 30;
 
 async function Pagos({ searchParams }: Props) {
   const s = await exigirEquipo();
   await limpiarVencidas();
   const { ordenes, funciones, pagos } = schema;
-  const filas = await db().select({ o: ordenes, titulo: funciones.titulo, fechaHora: funciones.fechaHora }).from(ordenes).innerJoin(funciones, eq(ordenes.funcionId, funciones.id))
-    .where(inArray(ordenes.estado, [...ABIERTAS, "pagada", "rechazada", "reembolsada"])).orderBy(desc(ordenes.id)).limit(120);
-  const delas = filas.length ? await db().select().from(pagos).where(inArray(pagos.ordenId, filas.map((x) => x.o.id))) : [];
-  const pagosDe = (id: number) => delas.filter((p) => p.ordenId === id);
-  const abiertas = filas.filter((x) => ABIERTAS.includes(x.o.estado)).reverse();
-  const cerradas = filas.filter((x) => !ABIERTAS.includes(x.o.estado)).slice(0, 40);
   const q = await searchParams;
+  const columnas = { o: ordenes, titulo: funciones.titulo, fechaHora: funciones.fechaHora };
+  const unir = () => db().select(columnas).from(ordenes).innerJoin(funciones, eq(ordenes.funcionId, funciones.id));
+
+  // Todas las compras, sin tope: se buscan y se recorren por páginas.
+  const filtros: SQL[] = [inArray(ordenes.estado, CERRADAS)];
+  const funcionSel = Number(q.funcion) || 0;
+  if (funcionSel) filtros.push(eq(ordenes.funcionId, funcionSel));
+  if (q.canal === "web" || q.canal === "taquilla") filtros.push(eq(ordenes.canal, q.canal));
+  const buscar = (q.q ?? "").trim();
+  if (buscar) {
+    // Solo números: 1 a 4 cifras es una butaca; 4 o más, parte de un teléfono. Con letras: nombre o código.
+    const cifras = /^[\d\s()+-]+$/.test(buscar) ? buscar.replace(/\D/g, "") : "";
+    filtros.push(or(
+      ilike(ordenes.compradorNombre, `%${buscar}%`),
+      ilike(ordenes.codigo, `${buscar.toUpperCase()}%`),
+      cifras.length >= 4 ? ilike(ordenes.telefono, `%${cifras}%`) : undefined,
+      cifras && cifras.length <= 4 ? sql`${ordenes.detalle} @> ${JSON.stringify([{ numero: Number(cifras) }])}::jsonb` : undefined,
+    )!);
+  }
+  const pagina = Math.max(1, Number(q.p) || 1);
+  const [abiertas, cerradas, [{ total }], listaFunciones, [recienFila]] = await Promise.all([
+    unir().where(inArray(ordenes.estado, ABIERTAS)).orderBy(asc(ordenes.id)),
+    unir().where(and(...filtros)).orderBy(desc(ordenes.id)).limit(POR_PAGINA).offset((pagina - 1) * POR_PAGINA),
+    db().select({ total: count() }).from(ordenes).where(and(...filtros)),
+    db().select({ id: funciones.id, titulo: funciones.titulo, fechaHora: funciones.fechaHora }).from(funciones).orderBy(desc(funciones.fechaHora)),
+    q.enviar ? unir().where(and(eq(ordenes.codigo, q.enviar), eq(ordenes.estado, "pagada"))) : Promise.resolve([]),
+  ]);
+  const ids = [...abiertas, ...cerradas].map((x) => x.o.id);
+  const delas = ids.length ? await db().select().from(pagos).where(inArray(pagos.ordenId, ids)) : [];
+  const pagosDe = (id: number) => delas.filter((p) => p.ordenId === id);
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  const url = (cambios: Record<string, string | number | undefined>) => {
+    const u = new URLSearchParams();
+    for (const [k, v] of Object.entries({ funcion: q.funcion, canal: q.canal, q: q.q, p: q.p, ...cambios })) if (v) u.set(k, String(v));
+    const t = u.toString();
+    return `/admin/pagos${t ? `?${t}` : ""}#compras`;
+  };
   const h = await headers();
   const base = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
-  /** Enlace de WhatsApp con el mensaje de las entradas ya escrito. */
-  const whatsapp = ({ o, titulo, fechaHora }: (typeof filas)[number]) => enlaceWhatsApp(o.telefono ?? "", mensajeEntradas({
+  type Fila = (typeof cerradas)[number];
+  /** El mensaje de las entradas, listo para WhatsApp. */
+  const mensaje = ({ o, titulo, fechaHora }: Fila) => mensajeEntradas({
     nombre: o.compradorNombre ?? "", titulo, cuando: fechaHora ? `${fechaCorta(fechaHora)}, ${hora(fechaHora)}` : "fecha por anunciar",
     butacas: o.detalle.map((d) => d.numero), enlace: `${base}/orden/${o.codigo}`,
-  }));
-  const recien = q.enviar ? filas.find((x) => x.o.codigo === q.enviar && x.o.estado === "pagada") : undefined;
+  });
+  const whatsapp = (f: Fila) => enlaceWhatsApp(f.o.telefono ?? "", mensaje(f));
+  const recien = recienFila as Fila | undefined;
 
   return (
     <>
@@ -111,26 +147,56 @@ async function Pagos({ searchParams }: Props) {
         </article>
       ))}
 
-      <section className="panel">
-        <h2>Últimos movimientos</h2>
-        {cerradas.length === 0 ? <p className="tenue">Aún no hay ventas.</p> : (
+      <section className="panel" id="compras">
+        <div className="cab">
+          <div>
+            <h2>Todas las compras</h2>
+            <p className="tenue" style={{ fontSize: 13, marginTop: 3 }}>Pagadas, rechazadas y reembolsadas, en línea y en taquilla. Busca por nombre, teléfono, código o número de butaca, y reenvía las entradas cuando haga falta.</p>
+          </div>
+        </div>
+        <form className="filtros-compras" action="/admin/pagos#compras">
+          <input name="q" defaultValue={q.q} placeholder="Nombre, teléfono, código o butaca" aria-label="Buscar compra" />
+          <select name="funcion" defaultValue={q.funcion ?? ""} aria-label="Función">
+            <option value="">Todas las funciones</option>
+            {listaFunciones.map((f) => <option key={f.id} value={f.id}>{f.titulo}{f.fechaHora ? ` · ${fechaCorta(f.fechaHora)}` : ""}</option>)}
+          </select>
+          <select name="canal" defaultValue={q.canal ?? ""} aria-label="Canal">
+            <option value="">En línea y taquilla</option><option value="web">Solo en línea</option><option value="taquilla">Solo taquilla</option>
+          </select>
+          <button className="btn sec">Buscar</button>
+          {(q.q || q.funcion || q.canal) && <Link className="btn sec" href="/admin/pagos#compras">Limpiar</Link>}
+        </form>
+        {cerradas.length === 0 ? <p className="tenue">{q.q || q.funcion || q.canal ? "No hay compras con esa búsqueda." : "Aún no hay ventas."}</p> : (
           <div className="tabla"><table>
             <thead><tr><th>Fecha</th><th>Comprador</th><th>Función</th><th>Butacas</th><th>Pago</th><th>Total</th><th>Estado</th><th><span className="sr">Enviar</span></th></tr></thead>
             <tbody>
               {cerradas.map((fila) => { const { o, titulo } = fila; return (
                 <tr key={o.id}>
-                  <td>{fechaCorta(o.creadoEl)}</td>
-                  <td><Link href={`/orden/${o.codigo}`} target="_blank">{o.compradorNombre || "—"}</Link>{o.canal === "taquilla" && <> <span className="pastilla">Taquilla</span></>}</td>
+                  <td style={{ whiteSpace: "nowrap" }}>{fechaCorta(o.creadoEl)}</td>
+                  <td><Link href={`/orden/${o.codigo}`} target="_blank">{o.compradorNombre || "—"}</Link>{o.canal === "taquilla" && <> <span className="pastilla">Taquilla</span></>}{o.telefono && <><br /><span className="tenue" style={{ fontSize: 12.5 }}>{o.telefono}</span></>}</td>
                   <td>{titulo}</td>
                   <td>{o.detalle.map((d) => d.numero).join(", ")}</td>
                   <td>{pagosDe(o.id).map((p) => METODOS[p.metodo]).join(" + ")}</td>
                   <td>{usd(o.totalUsd)}</td>
                   <td><span className={`pastilla${o.estado === "pagada" ? " si" : ""}`}>{ESTADOS_ORDEN[o.estado]}</span></td>
-                  <td>{o.estado === "pagada" && o.telefono && <a className="btn sec chico" target="_blank" rel="noopener" href={whatsapp(fila)} title="Enviar las entradas por WhatsApp">WhatsApp</a>}</td>
+                  <td style={{ textAlign: "right" }}>
+                    {o.estado === "pagada" && (o.telefono
+                      ? <a className="btn sec chico" target="_blank" rel="noopener" href={whatsapp(fila)} title="Enviar las entradas por WhatsApp">WhatsApp</a>
+                      : <EnviarSinTelefono mensaje={mensaje(fila)} enlace={`${base}/orden/${o.codigo}`} />)}
+                  </td>
                 </tr>
               ); })}
             </tbody>
           </table></div>
+        )}
+        {paginas > 1 && (
+          <nav className="acciones" aria-label="Páginas" style={{ justifyContent: "space-between" }}>
+            <span className="tenue" style={{ fontSize: 13 }}>{total} compras · página {pagina} de {paginas}</span>
+            <span className="acciones">
+              {pagina > 1 && <Link className="btn sec chico" href={url({ p: pagina - 1 })}>← Más recientes</Link>}
+              {pagina < paginas && <Link className="btn sec chico" href={url({ p: pagina + 1 })}>Más antiguas →</Link>}
+            </span>
+          </nav>
         )}
       </section>
     </>

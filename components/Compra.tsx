@@ -152,6 +152,18 @@ export function FormularioPago({ codigo, totalUsd, totalBs, cobros, tardio }: Pr
             <div><span>Cédula o RIF</span><b>{d.cedula}</b></div>
             <div><span>Titular</span><b>{d.titular}</b></div>
           </div>
+          {d.qrUrl && (
+            <div className="qr-pago">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={d.qrUrl} alt={`Código QR para ${metodo === "pago_movil" ? "Pago Móvil" : "transferencia"}`} />
+              <div>
+                <b>¿Pagas con QR?</b>
+                <p className="tenue">Descarga el código y cárgalo en la app de tu banco, en la opción de pagar con QR. Así no tienes que copiar los datos.</p>
+                <a className="boton sec" href={`/api/qr-pago?m=${metodo === "pago_movil" ? "pago_movil" : "transferencia"}`} download>Descargar código QR</a>
+                <small className="tenue">En iPhone también puedes mantener presionada la imagen y elegir “Guardar en Fotos”.</small>
+              </div>
+            </div>
+          )}
           <div className="campo"><label htmlFor="p-ref">Número de referencia del pago</label><input id="p-ref" name="referencia" inputMode="numeric" autoComplete="off" defaultValue={v?.referencia} /></div>
           <div className="campo">
             <label htmlFor="p-captura">Captura del comprobante (opcional, ayuda a confirmar más rápido)</label>

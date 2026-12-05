@@ -26,8 +26,9 @@ export type Escuela = {
 };
 
 export type Cobros = {
-  pagoMovil: { banco: string; telefono: string; cedula: string; titular: string };
-  transferencia: { banco: string; cuenta: string; titular: string; cedula: string };
+  /** qrUrl: imagen del código QR del banco, para que el cliente la descargue y la cargue en su app. */
+  pagoMovil: { banco: string; telefono: string; cedula: string; titular: string; qrUrl?: string };
+  transferencia: { banco: string; cuenta: string; titular: string; cedula: string; qrUrl?: string };
   minutosApartado: number;
   /** Día del mes en que vence la mensualidad. */
   diaVencimiento: number;

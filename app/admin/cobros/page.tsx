@@ -2,6 +2,7 @@ import { desc } from "drizzle-orm";
 import { Suspense } from "react";
 import Cargando from "@/app/admin/loading";
 import { Ayuda, Resultado } from "@/components/Ayuda";
+import SubirImagen from "@/components/SubirImagen";
 import { db, schema } from "@/db";
 import { accionActualizarTasa, accionGuardarCobros } from "@/lib/acciones-taquilla";
 import { getConfig } from "@/lib/datos";
@@ -50,6 +51,8 @@ async function Cobros({ searchParams }: Props) {
           <div className="campo"><label htmlFor="pm-c">Cédula o RIF</label><input id="pm-c" name="pmCedula" defaultValue={c.pagoMovil.cedula} /></div>
           <div className="campo"><label htmlFor="pm-n">Titular</label><input id="pm-n" name="pmTitular" defaultValue={c.pagoMovil.titular} /></div>
         </div>
+        <SubirImagen nombre="pmQr" inicial={c.pagoMovil.qrUrl} aspecto={1} ancho={900} sinRecorte quitable etiqueta="Código QR de Pago Móvil (opcional)"
+          ayuda="La imagen del QR que da tu banco. El comprador la ve al pagar y la puede descargar para cargarla en la app de su banco. Se guarda completa, sin recortar." />
         <h2>Transferencia</h2>
         <div className="fila">
           <div className="campo"><label htmlFor="tr-b">Banco</label><input id="tr-b" name="trBanco" defaultValue={c.transferencia.banco} /></div>
@@ -57,6 +60,7 @@ async function Cobros({ searchParams }: Props) {
           <div className="campo"><label htmlFor="tr-d">Cédula o RIF</label><input id="tr-d" name="trCedula" defaultValue={c.transferencia.cedula} /></div>
           <div className="campo"><label htmlFor="tr-n">Titular</label><input id="tr-n" name="trTitular" defaultValue={c.transferencia.titular} /></div>
         </div>
+        <SubirImagen nombre="trQr" inicial={c.transferencia.qrUrl} aspecto={1} ancho={900} sinRecorte quitable etiqueta="Código QR para transferencia (opcional)" />
         <h2>Reglas</h2>
         <div className="fila">
           <div className="campo"><label htmlFor="c-min">Minutos de apartado</label><input id="c-min" name="minutosApartado" type="number" min={5} max={60} defaultValue={c.minutosApartado} /><small>Tiempo que el comprador tiene para pagar antes de que sus butacas se liberen.</small></div>

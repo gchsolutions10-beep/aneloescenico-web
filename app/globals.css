@@ -318,3 +318,9 @@ body:has(.cargos) .whatsapp { display: none; }
 .estado-compra.si { background: #1f6b44; color: #fff; }
 .estado-compra.oro { background: #6e4b00; color: #fff3d6; }
 .estado-compra.mal { background: #7d2020; color: #fff; }
+.qr-pago { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; align-items: center; border: 1px solid var(--linea); border-radius: var(--radio); padding: 14px; }
+.qr-pago img { width: 100%; height: auto; border-radius: 8px; background: #fff; display: block; }
+.qr-pago > div { display: grid; gap: 8px; justify-items: start; }
+.qr-pago p { margin: 0; font-size: .92rem; }
+.qr-pago small { font-size: .8rem; }
+@media (max-width: 520px) { .qr-pago { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; } .qr-pago img { max-width: 220px; } .qr-pago > div { justify-items: center; } }

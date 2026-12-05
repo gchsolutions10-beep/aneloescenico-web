@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { formasAdornos } from "@/lib/adornos";
+import { cierrePorFuncion, cierrePorMetodo, llegadas } from "@/lib/cierre";
 import * as diseno from "@/lib/diseno-entrada";
 import * as puerta from "@/lib/puerta";
 import * as t from "@/lib/taquilla";
@@ -192,6 +193,23 @@ async function main() {
   assert.ok(hist.resultado === "ok" && hist.historial.length === 3 && hist.conteo.dentro >= 2);
   assert.equal((await puerta.consultar("NOEXISTE")).resultado, "inexistente");
   paso("puerta: el QR se lee, una puerta a la vez, salida temporal y regreso, entrada en grupo, deshacer e historial");
+
+  // Cierre por funciones: cuadra con la base y no cuenta los bonos como dinero
+  const [cf] = await cierrePorFuncion([f.id]);
+  const [esperado] = (await db().execute<{ entradas: number; usadas: number; dinero: string; bonos: string }>(sql`
+    SELECT (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = ${f.id} AND o.estado = 'pagada')::int AS entradas,
+           (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = ${f.id} AND o.estado = 'pagada' AND e.usada_el IS NOT NULL)::int AS usadas,
+           (SELECT coalesce(sum(p.monto_usd), 0) FROM pagos p JOIN ordenes o ON o.id = p.orden_id WHERE o.funcion_id = ${f.id} AND p.estado = 'confirmado' AND p.metodo NOT IN ('bono', 'cortesia'))::text AS dinero,
+           (SELECT coalesce(sum(p.monto_usd), 0) FROM pagos p JOIN ordenes o ON o.id = p.orden_id WHERE o.funcion_id = ${f.id} AND p.estado = 'confirmado' AND p.metodo = 'bono')::text AS bonos`)).rows;
+  assert.equal(cf.entradas, esperado.entradas);
+  assert.equal(cf.usadas, esperado.usadas);
+  assert.ok(cf.usadas > 0 && cf.dentro <= cf.usadas, "hubo ingresos en la puerta");
+  assert.equal(cf.dineroUsd, Number(esperado.dinero));
+  assert.ok(cf.bonosUsd > 0 && cf.bonosUsd === Number(esperado.bonos), "los bonos van aparte del dinero");
+  const metodosCierre = await cierrePorMetodo([f.id]);
+  assert.equal(metodosCierre.filter((m) => m.metodo !== "bono" && m.metodo !== "cortesia").reduce((x, m) => x + m.usd, 0), cf.dineroUsd);
+  assert.ok((await llegadas(f.id)).reduce((x, r) => x + r.n, 0) === cf.usadas, "el ritmo de llegada suma todos los ingresos");
+  paso("cierre por funciones: entradas, dinero sin bonos, bonos aparte y llegadas cuadran con la base");
 
   // Diseño de la entrada
   assert.deepEqual(diseno.normalizar(null), diseno.DISENO_INICIAL);

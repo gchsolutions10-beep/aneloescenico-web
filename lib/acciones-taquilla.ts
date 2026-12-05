@@ -22,6 +22,11 @@ const dinero = (f: FormData, k: string) => {
   const v = txt(f, k).replace(",", ".");
   return v !== "" && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v).toFixed(2) : null;
 };
+/** Una imagen subida por el panel (Blob o /uploads); cualquier otra dirección se descarta. */
+const imagenPropia = (f: FormData, k: string) => {
+  const v = txt(f, k);
+  return v.startsWith("/uploads/") || /^https:\/\/[a-z0-9.-]+\.public\.blob\.vercel-storage\.com\//.test(v) ? v : "";
+};
 const captura = (f: FormData) => {
   const v = txt(f, "capturaUrl");
   return v.startsWith("/uploads/") || /^https:\/\/[a-z0-9.-]+\.public\.blob\.vercel-storage\.com\//.test(v) ? v : null;
@@ -281,14 +286,17 @@ export async function accionAlternarBono(f: FormData) {
 export async function accionGuardarCobros(f: FormData) {
   await exigirAdmin();
   const manual = Number(txt(f, "tasaManual").replace(",", "."));
+  const { cobros: antes } = await getConfig();
   const valor: Cobros = {
-    pagoMovil: { banco: txt(f, "pmBanco"), telefono: txt(f, "pmTelefono"), cedula: txt(f, "pmCedula"), titular: txt(f, "pmTitular") },
-    transferencia: { banco: txt(f, "trBanco"), cuenta: txt(f, "trCuenta"), titular: txt(f, "trTitular"), cedula: txt(f, "trCedula") },
+    pagoMovil: { banco: txt(f, "pmBanco"), telefono: txt(f, "pmTelefono"), cedula: txt(f, "pmCedula"), titular: txt(f, "pmTitular"), qrUrl: imagenPropia(f, "pmQr") },
+    transferencia: { banco: txt(f, "trBanco"), cuenta: txt(f, "trCuenta"), titular: txt(f, "trTitular"), cedula: txt(f, "trCedula"), qrUrl: imagenPropia(f, "trQr") },
     minutosApartado: Math.min(60, Math.max(5, entero(f, "minutosApartado") || COBROS_INICIAL.minutosApartado)),
     diaVencimiento: Math.min(28, Math.max(1, entero(f, "diaVencimiento") || COBROS_INICIAL.diaVencimiento)),
     tasaManual: manual > 0 ? manual : null,
   };
   await db().insert(schema.configuracion).values({ clave: "cobros", valor }).onConflictDoUpdate({ target: schema.configuracion.clave, set: { valor } });
+  // Un QR reemplazado o quitado queda suelto: se borra si nada más lo usa.
+  await limpiarArchivos([antes.pagoMovil.qrUrl, antes.transferencia.qrUrl].filter((u) => u && u !== valor.pagoMovil.qrUrl && u !== valor.transferencia.qrUrl));
   updateTag("config");
   redirect(`/admin/cobros?ok=${Date.now()}`);
 }

@@ -12,6 +12,10 @@ type Props = {
   logo?: { fondo: string };
   /** Avisa la URL nueva (para vistas previas en vivo). */
   alCambiar?: (url: string) => void;
+  /** Conserva la imagen completa, sin recortar, en PNG (por ejemplo, un código QR). */
+  sinRecorte?: boolean;
+  /** Muestra un botón para quitar la imagen. */
+  quitable?: boolean;
 };
 
 type Encuadre = 0 | 0.5 | 1;
@@ -55,7 +59,7 @@ function icono(origen: HTMLCanvasElement, lado: number, fondo: string) {
   return c;
 }
 
-export default function SubirImagen({ nombre, inicial, aspecto, ancho, etiqueta, ayuda, logo, alCambiar }: Props) {
+export default function SubirImagen({ nombre, inicial, aspecto, ancho, etiqueta, ayuda, logo, alCambiar, sinRecorte, quitable }: Props) {
   const [url, setUrl] = useState(inicial ?? "");
   const [iconos, setIconos] = useState({ i192: "", i512: "" });
   const [estado, setEstado] = useState<"" | "subiendo" | string>("");
@@ -68,10 +72,12 @@ export default function SubirImagen({ nombre, inicial, aspecto, ancho, etiqueta,
     setEstado("subiendo");
     try {
       const img = await createImageBitmap(f);
-      setEje(img.width / img.height > aspecto ? "h" : "v");
-      const lienzo = recortar(img, aspecto, ancho, enc);
-      const blob = logo ? await aBlob(lienzo, "image/png") : await aBlob(lienzo, "image/jpeg", 0.86);
-      const nueva = await subir(blob, logo ? "logo.png" : "foto.jpg");
+      const proporcion = sinRecorte ? img.width / img.height : aspecto;
+      setEje(img.width / img.height > proporcion ? "h" : "v");
+      const lienzo = recortar(img, proporcion, ancho, enc);
+      const png = Boolean(logo || sinRecorte);
+      const blob = png ? await aBlob(lienzo, "image/png") : await aBlob(lienzo, "image/jpeg", 0.86);
+      const nueva = await subir(blob, png ? "imagen.png" : "foto.jpg");
       setUrl(nueva);
       alCambiar?.(nueva);
       if (logo) {
@@ -88,9 +94,9 @@ export default function SubirImagen({ nombre, inicial, aspecto, ancho, etiqueta,
   return (
     <div className="campo subir">
       <span className="etq">{etiqueta}</span>
-      <div className="vista" style={{ aspectRatio: aspecto, width: aspecto >= 1 ? 320 : 160 }}>
+      <div className="vista" style={sinRecorte ? { width: 200, minHeight: 120 } : { aspectRatio: aspecto, width: aspecto >= 1 ? 320 : 160 }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {url ? <img src={url} alt="Vista previa" /> : <span>Sin imagen</span>}
+        {url ? <img src={url} alt="Vista previa" style={sinRecorte ? { height: "auto", maxHeight: 360, objectFit: "contain" } : undefined} /> : <span>Sin imagen</span>}
       </div>
       <input
         type="file"
@@ -102,7 +108,8 @@ export default function SubirImagen({ nombre, inicial, aspecto, ancho, etiqueta,
           if (f) { setArchivo(f); procesar(f, encuadre); }
         }}
       />
-      {archivo && !logo && (
+      {quitable && url && !subiendo && <button type="button" className="btn sec chico" style={{ justifySelf: "start" }} onClick={() => { setUrl(""); setArchivo(null); alCambiar?.(""); }}>Quitar imagen</button>}
+      {archivo && !logo && !sinRecorte && (
         <div className="encuadre">
           Encuadre:
           {([[0, eje === "v" ? "Arriba" : "Izquierda"], [0.5, "Centro"], [1, eje === "v" ? "Abajo" : "Derecha"]] as [Encuadre, string][]).map(([v, t]) => (

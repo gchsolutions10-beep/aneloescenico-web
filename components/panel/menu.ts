@@ -31,7 +31,10 @@ export const GRUPOS: Grupo[] = [
     { href: "/admin/mensajes", nombre: "Mensajes", icono: "sobre", quien: "a", contador: "mensajes" },
     { href: "/admin/apariencia", nombre: "Apariencia", icono: "paleta", quien: "a" },
   ] },
-  { id: "reportes", titulo: "Reportes", items: [{ href: "/admin/reportes", nombre: "Reportes", icono: "grafico", quien: "a" }] },
+  { id: "reportes", titulo: "Reportes", items: [
+    { href: "/admin/cierre", nombre: "Cierre por funciones", icono: "tablero", quien: "a" },
+    { href: "/admin/reportes", nombre: "Reportes", icono: "grafico", quien: "a" },
+  ] },
   { id: "ajustes", titulo: "Ajustes", items: [
     { href: "/admin/configuracion", nombre: "Datos de la escuela", icono: "edificio", quien: "a" },
     { href: "/admin/cobros", nombre: "Cobros y tasa BCV", icono: "tasa", quien: "a" },

@@ -533,3 +533,15 @@ a.cifra:hover { border-color: #cfc5be; transform: translateY(-1px); }
 .adm .puerta-seleccion { display: grid; gap: 8px; }
 .adm .puerta-seleccion .btn.chico { justify-self: start; }
 .adm .puerta-grupo li { cursor: pointer; }
+
+/* ---------- Taquilla: estado de la función ---------- */
+.adm .estado-funcion { gap: 14px; }
+.adm .estado-cifras { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.adm .estado-cifras > div { border: 1px solid var(--a-linea); border-radius: 12px; padding: 10px 14px; display: grid; gap: 2px; }
+.adm .estado-cifras b { font-size: 1.6rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.adm .estado-cifras span { font-size: 12.5px; color: var(--a-tenue); }
+.adm .estado-cifras .destacada { background: #fbf0f1; border-color: #e7c4c9; }
+.adm .estado-cifras .destacada b { color: #b3293f; }
+.adm .estado-barras { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.adm .barra-llegada .pista i.vendida { background: #b3293f; }
+@media (max-width: 700px) { .adm .estado-cifras { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .adm .estado-barras { grid-template-columns: minmax(0, 1fr); } }

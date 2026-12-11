@@ -9,6 +9,7 @@ import Caja from "@/components/panel/Caja";
 import PestanasCaja from "@/components/panel/PestanasCaja";
 import { db, schema } from "@/db";
 import { cambiarEstadoFuncion } from "@/lib/acciones";
+import { type CierreFuncion, cierrePorFuncion } from "@/lib/cierre";
 import { getCupos } from "@/lib/datos";
 import { hoy } from "@/lib/escuela";
 import { esDinero, movimientos, resumir } from "@/lib/reportes";
@@ -35,7 +36,7 @@ async function Taquilla({ searchParams }: Props) {
   const enVenta = vigentes.filter((x) => x.estado === "a_la_venta");
   const borradores = vigentes.filter((x) => x.estado === "borrador");
   const f = enVenta.find((x) => x.id === Number(q.funcion)) ?? enVenta[0];
-  const plano = f ? await estadoPlano(f) : null;
+  const [plano, [estado]] = f ? await Promise.all([estadoPlano(f), cierrePorFuncion([f.id])]) : [null, []];
 
   // Tu caja de hoy: lo que cobraste tú, en taquilla y confirmando pagos.
   const dia = hoy();
@@ -117,6 +118,8 @@ async function Taquilla({ searchParams }: Props) {
         </div>
       )}
 
+      {f && estado && <EstadoFuncion e={estado} enlace={s.rol !== "vendedor" ? `/admin/cierre?f=${f.id}` : null} actualizar={`/admin/taquilla?funcion=${f.id}`} />}
+
       {f && plano && (plano.butacas.length === 0
         ? <div className="panel vacio"><p>“{f.titulo}” todavía no tiene plano de butacas.</p>{s.rol !== "vendedor" && <Link className="btn" href={`/admin/funciones/${f.id}?tab=butacas`}>Configurar la sala</Link>}</div>
         : <Caja key={`${f.id}-${q.vendida ?? ""}`} funcion={{ id: f.id, titulo: f.titulo, cuando: f.fechaHora ? `${fechaCorta(f.fechaHora)} · ${hora(f.fechaHora)}` : "Fecha por anunciar" }} inicial={plano} tasa={tasa?.valor ?? null} puedeCortesia={s.rol !== "vendedor"} puedeReservadas={s.rol !== "vendedor"} />
@@ -156,6 +159,52 @@ async function Taquilla({ searchParams }: Props) {
         </ol>
       </Ayuda>
     </>
+  );
+}
+
+const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
+
+/** Estado de la función elegida: ventas y llegada del público, para tenerlo a mano en la taquilla. */
+function EstadoFuncion({ e, enlace, actualizar }: { e: CierreFuncion; enlace: string | null; actualizar: string }) {
+  const faltan = e.entradas - e.usadas;
+  const total = Math.max(1, e.entradas);
+  return (
+    <section className="panel estado-funcion" aria-label="Estado de la función">
+      <div className="cab">
+        <h2>Estado de la función</h2>
+        <div className="acciones">
+          <Link className="btn sec chico" href={actualizar}>Actualizar</Link>
+          {enlace && <Link className="btn sec chico" href={enlace}>Tablero en vivo</Link>}
+        </div>
+      </div>
+      <div className="estado-cifras">
+        <div><b>{e.entradas}</b><span>Vendidas de {e.capacidad}</span></div>
+        <div><b>{e.libres}</b><span>Por vender{e.enProceso ? ` · ${e.enProceso} en pago` : ""}{e.reservadas ? ` · ${e.reservadas} reservadas` : ""}</span></div>
+        <div className="destacada"><b>{e.usadas}</b><span>Entraron · {pct(e.usadas, e.entradas)}%</span></div>
+        <div><b>{faltan}</b><span>Faltan por llegar</span></div>
+      </div>
+      <div className="estado-barras">
+        <div>
+          <div className="barra-titulo"><span>Llegada del público</span><b>{e.dentro} en la sala{e.fuera ? ` · ${e.fuera} salieron` : ""}</b></div>
+          <div className="barra-llegada">
+            <span className="pista" role="img" aria-label={`${e.dentro} en la sala, ${e.fuera} salieron y vuelven, ${faltan} por llegar, de ${e.entradas} vendidas`}>
+              {e.dentro > 0 && <i className="dentro" style={{ width: `${(e.dentro / total) * 100}%` }} title={`En la sala: ${e.dentro}`} />}
+              {e.fuera > 0 && <i className="fuera" style={{ width: `${(e.fuera / total) * 100}%` }} title={`Salieron y vuelven: ${e.fuera}`} />}
+            </span>
+            <b>{e.entradas ? `${pct(e.usadas, e.entradas)}%` : "—"}</b>
+          </div>
+        </div>
+        <div>
+          <div className="barra-titulo"><span>Ventas</span><b>{pct(e.entradas, e.capacidad)}% vendido</b></div>
+          <div className="barra-llegada">
+            <span className="pista" role="img" aria-label={`${e.entradas} vendidas de ${e.capacidad}`}>
+              {e.entradas > 0 && <i className="vendida" style={{ width: `${pct(e.entradas, e.capacidad)}%` }} title={`Vendidas: ${e.entradas}`} />}
+            </span>
+            <b>{e.entradas}/{e.capacidad}</b>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 

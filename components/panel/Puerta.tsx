@@ -120,11 +120,11 @@ export default function Puerta({ inicial, puedeDeshacer }: { inicial: Consulta |
     }
   }
 
-  const accion = (movida: Movida, todas = false) => {
+  const accion = (movida: Movida, todas = false, elegidas?: string[]) => {
     if (r?.resultado !== "ok") return;
     if (movida === "deshacer" && !confirm("¿Deshacer el ingreso? La entrada queda como si no se hubiera usado.")) return;
     empezar(async () => {
-      const res = await moverEntrada(r.entrada.codigo, movida, todas);
+      const res = await moverEntrada(r.entrada.codigo, movida, todas, elegidas);
       pitar(res.resultado === "ok" && Boolean(res.hecho?.ok));
       setR(res);
     });
@@ -177,19 +177,24 @@ export default function Puerta({ inicial, puedeDeshacer }: { inicial: Consulta |
             <button type="button" className="btn sec" onClick={siguiente}>Escanear siguiente</button>
           </div>
         ) : (
-          <Ficha r={r} ocupado={ocupado} puedeDeshacer={puedeDeshacer} accion={accion} siguiente={siguiente} />
+          <Ficha key={`${r.entrada.codigo}-${r.hecho?.mensaje ?? ""}-${r.historial.length}`} r={r} ocupado={ocupado} puedeDeshacer={puedeDeshacer} accion={accion} siguiente={siguiente} />
         )}
       </section>
     </div>
   );
 }
 
-function Ficha({ r, ocupado, puedeDeshacer, accion, siguiente }: { r: Extract<Consulta, { resultado: "ok" }>; ocupado: boolean; puedeDeshacer: boolean; accion: (m: Movida, todas?: boolean) => void; siguiente: () => void }) {
+function Ficha({ r, ocupado, puedeDeshacer, accion, siguiente }: { r: Extract<Consulta, { resultado: "ok" }>; ocupado: boolean; puedeDeshacer: boolean; accion: (m: Movida, todas?: boolean, elegidas?: string[]) => void; siguiente: () => void }) {
+  // Entradas marcadas de esta compra: por ejemplo, 3 de 5 que llegan ahora; las otras entran después.
+  const [sel, setSel] = useState<string[]>([]);
+  const marcar = (c: string) => setSel((x) => (x.includes(c) ? x.filter((y) => y !== c) : [...x, c]));
   const e = r.entrada;
   const [txt, clase] = ESTADO[e.estado];
   const tono = r.hecho ? (r.hecho.ok ? "ok" : "mal") : e.estado === "anulada" ? "mal" : e.estado === "dentro" ? "aviso" : "ok";
   const porEntrar = r.hermanas.filter((h) => h.estado === "sin_usar" || h.estado === "fuera").length;
   const adentro = r.hermanas.filter((h) => h.estado === "dentro").length;
+  const selEntrar = r.hermanas.filter((h) => sel.includes(h.codigo) && (h.estado === "sin_usar" || h.estado === "fuera")).map((h) => h.codigo);
+  const selSalir = r.hermanas.filter((h) => sel.includes(h.codigo) && h.estado === "dentro").map((h) => h.codigo);
 
   return (
     <div className={`panel puerta-ficha ${tono}`}>
@@ -216,13 +221,34 @@ function Ficha({ r, ocupado, puedeDeshacer, accion, siguiente }: { r: Extract<Co
         <div className="puerta-grupo">
           <div className="cab"><h3>Esta compra tiene {r.hermanas.length} entradas</h3>
             <div className="acciones">
-              {porEntrar > 1 && <button type="button" className="btn chico verde" disabled={ocupado} onClick={() => accion("entrar", true)}>Dar entrada a las {porEntrar}</button>}
-              {adentro > 1 && <button type="button" className="btn sec chico" disabled={ocupado} onClick={() => accion("salir", true)}>Salida de las {adentro}</button>}
+              {porEntrar > 1 && <button type="button" className="btn sec chico" disabled={ocupado} onClick={() => accion("entrar", true)}>Dar entrada a todas ({porEntrar})</button>}
+              {adentro > 1 && <button type="button" className="btn sec chico" disabled={ocupado} onClick={() => accion("salir", true)}>Salida de todas ({adentro})</button>}
             </div>
           </div>
+          {(porEntrar > 0 || adentro > 0) && <p className="tenue" style={{ fontSize: 13, margin: 0 }}>¿Llegan solo algunas personas? Marca sus butacas y pulsa el botón. Las demás entran después, al escanear cualquier entrada de esta compra.</p>}
           <ul>
-            {r.hermanas.map((h) => <li key={h.codigo} data-esta={h.codigo === e.codigo || undefined}><b>{h.numero}</b><span>{h.zona}</span><span className={`pastilla ${ESTADO[h.estado][1]}`}>{ESTADO[h.estado][0]}</span></li>)}
+            {r.hermanas.map((h) => {
+              const tocable = h.estado !== "anulada";
+              return (
+                <li key={h.codigo} data-esta={h.codigo === e.codigo || undefined} data-marcada={sel.includes(h.codigo) || undefined}
+                  onClick={(ev) => { if (tocable && !ocupado && !(ev.target as HTMLElement).closest("label")) marcar(h.codigo); }}>
+                  <label className="puerta-elegir">
+                    <input type="checkbox" checked={sel.includes(h.codigo)} disabled={!tocable || ocupado} onChange={() => marcar(h.codigo)} aria-label={`Elegir la butaca ${h.numero}`} />
+                    <b>{h.numero}</b>
+                  </label>
+                  <span>{h.zona}{h.codigo === e.codigo ? <small className="tenue"> · la escaneada</small> : null}</span>
+                  <span className={`pastilla ${ESTADO[h.estado][1]}`}>{ESTADO[h.estado][0]}</span>
+                </li>
+              );
+            })}
           </ul>
+          {(selEntrar.length > 0 || selSalir.length > 0) && (
+            <div className="puerta-seleccion">
+              {selEntrar.length > 0 && <button type="button" className="btn grande verde" disabled={ocupado} onClick={() => accion("entrar", false, selEntrar)}>Dar entrada a las seleccionadas ({selEntrar.length})</button>}
+              {selSalir.length > 0 && <button type="button" className="btn grande" disabled={ocupado} onClick={() => accion("salir", false, selSalir)}>Salida temporal de las seleccionadas ({selSalir.length})</button>}
+              <button type="button" className="btn sec chico" onClick={() => setSel([])}>Desmarcar</button>
+            </div>
+          )}
         </div>
       )}
 

@@ -525,3 +525,11 @@ a.cifra:hover { border-color: #cfc5be; transform: translateY(-1px); }
   .adm .cifras-cierre .cifra > span:last-child { font-size: 12px; }
   .adm .hoy-pct b { font-size: 3rem; }
 }
+.adm .puerta-grupo li { grid-template-columns: 74px minmax(0, 1fr) auto; }
+.adm .puerta-grupo li[data-marcada] { background: #fbf0f1; box-shadow: inset 0 0 0 2px var(--a-vino); }
+.adm .puerta-elegir { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 40px; }
+.adm .puerta-elegir input { width: 24px; height: 24px; accent-color: var(--a-vino); margin: 0; flex: none; }
+.adm .puerta-elegir b { font-size: 16px; }
+.adm .puerta-seleccion { display: grid; gap: 8px; }
+.adm .puerta-seleccion .btn.chico { justify-self: start; }
+.adm .puerta-grupo li { cursor: pointer; }

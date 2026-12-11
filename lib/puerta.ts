@@ -108,20 +108,32 @@ async function moverUna(codigo: string, movida: Movida, usuarioId: number): Prom
 }
 
 /**
- * Mueve una entrada, o todas las de la misma compra (`todas`), y devuelve la consulta actualizada.
- * Con `todas`, solo se mueven las que están en el estado que corresponde; las demás se dejan como están.
+ * Mueve una entrada, o varias de la misma compra, y devuelve la consulta actualizada.
+ * Con `todas`, se mueven todas las de la compra; con `elegidas`, solo esas (si son de la misma
+ * compra: un código ajeno se ignora). Solo se mueven las que están en el estado que corresponde.
  */
-export async function mover(codigoCrudo: string, movida: Movida, usuarioId: number, todas = false): Promise<Consulta> {
+export async function mover(codigoCrudo: string, movida: Movida, usuarioId: number, todas = false, elegidas?: string[]): Promise<Consulta> {
   const codigo = limpiarCodigo(codigoCrudo);
   let hecho: { ok: boolean; mensaje: string };
-  if (todas) {
+  if (todas || elegidas) {
     const antes = await consultar(codigo);
     if (antes.resultado !== "ok") return antes;
-    const aptas = antes.hermanas.filter((h) => (movida === "entrar" ? h.estado === "sin_usar" || h.estado === "fuera" : movida === "salir" ? h.estado === "dentro" : h.estado === "dentro" || h.estado === "fuera"));
+    const pedidas = elegidas ? new Set(elegidas.map(limpiarCodigo)) : null;
+    const aptas = antes.hermanas
+      .filter((h) => !pedidas || pedidas.has(h.codigo))
+      .filter((h) => (movida === "entrar" ? h.estado === "sin_usar" || h.estado === "fuera" : movida === "salir" ? h.estado === "dentro" : h.estado === "dentro" || h.estado === "fuera"));
     const r = await Promise.all(aptas.map((h) => moverUna(h.codigo, movida, usuarioId)));
-    const n = r.filter((x) => x.ok).length;
-    const verbo = movida === "entrar" ? "entraron" : movida === "salir" ? "salieron" : "quedaron sin usar";
-    hecho = n ? { ok: true, mensaje: `${n} de ${antes.hermanas.length} ${n === 1 ? "entrada" : "entradas"} ${verbo}.` } : { ok: false, mensaje: "Ninguna entrada de esta compra estaba en condiciones para eso." };
+    const hechas = aptas.filter((_, i) => r[i].ok).map((h) => h.numero).sort((x, y) => x - y);
+    const n = hechas.length;
+    const verbo = movida === "entrar" ? (n === 1 ? "entró" : "entraron") : movida === "salir" ? (n === 1 ? "salió" : "salieron") : (n === 1 ? "quedó sin usar" : "quedaron sin usar");
+    if (n) {
+      const tras = await consultar(codigo);
+      const faltan = tras.resultado === "ok" ? tras.hermanas.filter((h) => h.estado === "sin_usar" || h.estado === "fuera").length : 0;
+      const resto = movida === "entrar" && faltan ? ` Faltan ${faltan} de esta compra por entrar.` : movida === "entrar" ? " Ya entró toda la compra." : "";
+      hecho = { ok: true, mensaje: `${n === 1 ? "Butaca" : "Butacas"} ${hechas.join(", ")}: ${verbo}.${resto}` };
+    } else {
+      hecho = { ok: false, mensaje: "Ninguna de las entradas elegidas estaba en condiciones para eso." };
+    }
   } else {
     hecho = await moverUna(codigo, movida, usuarioId);
   }

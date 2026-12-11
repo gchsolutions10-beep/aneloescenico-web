@@ -184,7 +184,7 @@ async function main() {
   const vuelve = await puerta.mover(c1, "entrar", admin);
   assert.ok(vuelve.resultado === "ok" && vuelve.hecho?.ok && vuelve.entrada.estado === "dentro");
   const todas = await puerta.mover(c1, "entrar", admin, true);
-  assert.ok(todas.resultado === "ok" && todas.hecho?.mensaje.startsWith("2 de 3") && todas.hermanas.every((h) => h.estado === "dentro"));
+  assert.ok(todas.resultado === "ok" && /^Butacas \d+, \d+: entraron\. Ya entró toda la compra\.$/.test(todas.hecho?.mensaje ?? "") && todas.hermanas.every((h) => h.estado === "dentro"));
   const sinSalir = await puerta.mover(grupo[1].codigo, "deshacer", admin);
   assert.ok(sinSalir.resultado === "ok" && sinSalir.entrada.estado === "sin_usar");
   const noSale = await puerta.mover(grupo[1].codigo, "salir", admin);
@@ -193,6 +193,27 @@ async function main() {
   assert.ok(hist.resultado === "ok" && hist.historial.length === 3 && hist.conteo.dentro >= 2);
   assert.equal((await puerta.consultar("NOEXISTE")).resultado, "inexistente");
   paso("puerta: el QR se lee, una puerta a la vez, salida temporal y regreso, entrada en grupo, deshacer e historial");
+
+  // Compra de 5: entran 3 elegidas, después las otras 2; un código de otra compra se ignora
+  const cod5e = await t.venderEnTaquilla({ funcionId: f.id, numeros: [120, 121, 122, 123, 124], nombre: "Familia grande", telefono: "", metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: true, tasa: 900 });
+  const cinco = await db().select().from(entradas).where(eq(entradas.ordenId, (await orden(cod5e)).id));
+  const porNumero = (n: number) => cinco.find((x) => x.numero === n)!.codigo;
+  const ajena = grupo[2].codigo;
+  const ajenaAntes = await puerta.consultar(ajena);
+  const estadoAntesAjena = ajenaAntes.resultado === "ok" ? ajenaAntes.entrada.estado : "";
+  const tres = await puerta.mover(porNumero(122), "entrar", admin, false, [porNumero(120), porNumero(121), porNumero(123), ajena]);
+  assert.ok(tres.resultado === "ok" && tres.hecho?.ok, "entran las elegidas");
+  assert.match(tres.hecho!.mensaje, /Butacas 120, 121, 123: entraron\. Faltan 2/);
+  assert.deepEqual(tres.hermanas.map((h) => [h.numero, h.estado]), [[120, "dentro"], [121, "dentro"], [122, "sin_usar"], [123, "dentro"], [124, "sin_usar"]]);
+  const ajenaDespues = await puerta.consultar(ajena);
+  assert.ok(ajenaDespues.resultado === "ok" && ajenaDespues.entrada.estado === estadoAntesAjena, "la entrada de otra compra no se toca");
+  const resto = await puerta.mover(porNumero(124), "entrar", admin, false, [porNumero(122), porNumero(124), porNumero(120)]);
+  assert.ok(resto.resultado === "ok" && /Butacas 122, 124: entraron\. Ya entró toda la compra/.test(resto.hecho!.mensaje));
+  const nada = await puerta.mover(porNumero(120), "entrar", admin, false, [porNumero(120)]);
+  assert.ok(nada.resultado === "ok" && nada.hecho?.ok === false, "una ya adentro no vuelve a entrar");
+  const sale = await puerta.mover(porNumero(120), "salir", admin, false, [porNumero(121), porNumero(124)]);
+  assert.ok(sale.resultado === "ok" && sale.hermanas.filter((h) => h.estado === "fuera").map((h) => h.numero).join() === "121,124");
+  paso("puerta: de una compra de 5 entran solo las elegidas y las demás después; códigos ajenos se ignoran");
 
   // Cierre por funciones: cuadra con la base y no cuenta los bonos como dinero
   const [cf] = await cierrePorFuncion([f.id]);

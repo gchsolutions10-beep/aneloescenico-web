@@ -142,11 +142,12 @@ export async function consultarEntrada(codigo: string): Promise<Consulta> {
 }
 
 /** Puerta: dar entrada, registrar salida temporal o (solo administradores) deshacer un ingreso. */
-export async function moverEntrada(codigo: string, movida: Movida, todas: boolean): Promise<Consulta> {
+export async function moverEntrada(codigo: string, movida: Movida, todas: boolean, elegidas?: string[]): Promise<Consulta> {
   const s = await exigirEquipo();
   if (!["entrar", "salir", "deshacer"].includes(movida)) throw new Error("Movimiento desconocido");
   if (movida === "deshacer" && s.rol === "vendedor") throw new Error("Solo un administrador puede deshacer un ingreso.");
-  return mover(String(codigo ?? ""), movida, s.id, Boolean(todas));
+  const lista = Array.isArray(elegidas) ? elegidas.filter((x) => typeof x === "string").slice(0, 60) : undefined;
+  return mover(String(codigo ?? ""), movida, s.id, Boolean(todas), lista);
 }
 
 // ---------- Administración de funciones ----------

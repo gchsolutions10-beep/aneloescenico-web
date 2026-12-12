@@ -552,3 +552,25 @@ a.cifra:hover { border-color: #cfc5be; transform: translateY(-1px); }
 .adm .barra-sala b { color: var(--a-texto); font-variant-numeric: tabular-nums; }
 .adm .sala-en-vivo .plano-caja { border: 0; }
 .adm .hoy-funcion .sala-en-vivo { padding: 0; border: 0; }
+
+/* ---------- Taquilla: apartar, apartados y datos de pago ---------- */
+.adm .caja-apartar { width: auto; }
+.adm .caja-apartado { display: grid; gap: 12px; }
+.adm .caja-cobrar.apartar { background: var(--a-vino); border-color: var(--a-vino); }
+.adm .caja-cobrar.apartar:hover { background: var(--a-vino-osc); border-color: var(--a-vino-osc); }
+.adm .caja-datos-pago { border: 1px solid #cfdcef; background: var(--a-azul-fondo); border-radius: 12px; padding: 12px; display: grid; gap: 10px; }
+.adm .caja-datos-pago .cab { font-size: 14px; }
+.adm .caja-datos-cuerpo { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+.adm .caja-datos-cuerpo dl { margin: 0; display: grid; gap: 6px; }
+.adm .caja-datos-cuerpo dt { font-size: 11.5px; color: var(--a-tenue); font-weight: 600; }
+.adm .caja-datos-cuerpo dd { margin: 0; font-weight: 700; font-size: 14.5px; overflow-wrap: anywhere; user-select: all; }
+.adm .caja-datos-cuerpo img { width: 132px; height: auto; border-radius: 8px; background: #fff; padding: 4px; }
+.adm .caja-datos-pago .btn { justify-self: start; }
+.adm .apartados-lista { display: grid; gap: 10px; }
+.adm .apartados-lista article { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; border: 1px solid var(--a-linea); border-radius: 12px; padding: 12px 14px; }
+.adm .apartados-lista article.activo { border-color: var(--a-ok); box-shadow: inset 0 0 0 1px var(--a-ok); }
+.adm .apartados-lista article > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.adm .apartados-lista small { font-size: 12.5px; color: var(--a-ambar); font-weight: 600; }
+
+.adm .anular-lista { border: 1px solid var(--a-linea); border-radius: 10px; padding: 10px 14px 12px; margin: 0; display: grid; gap: 10px; }
+.adm .anular-lista legend { font-weight: 700; font-size: 14px; padding: 0 4px; }

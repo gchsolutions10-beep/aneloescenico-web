@@ -245,11 +245,64 @@ async function main() {
   await t.eliminarFuncion(fm.id);
   paso("puerta: una entrada de otro día no entra, y los ingresos marcados otro día se dejan sin usar");
 
+  // Apartar en la taquilla y cobrar después
+  await falla(t.apartarEnTaquilla({ funcionId: f.id, numeros: [150], nombre: "", telefono: "", duracion: "60", vendedorId: admin, tasa: 900 }), /nombre/);
+  await falla(t.apartarEnTaquilla({ funcionId: f.id, numeros: [150], nombre: "Ana", telefono: "0414", duracion: "60", vendedorId: admin, tasa: 900 }), /teléfono/);
+  await falla(t.apartarEnTaquilla({ funcionId: f.id, numeros: [150], nombre: "Ana", telefono: "04141234567", duracion: "funcion", vendedorId: admin, tasa: 900 }), /menos de una hora/);
+  const codAp = await t.apartarEnTaquilla({ funcionId: f.id, numeros: [150, 151], nombre: "Ana Pérez", telefono: "04141234567", duracion: "60", vendedorId: admin, tasa: 900 });
+  assert.equal(await estadoDe(f.id, 150), "apartada");
+  await falla(t.apartar(f.id, [150], CFG), /ya no está disponible/);
+  await falla(t.venderEnTaquilla({ funcionId: f.id, numeros: [151], nombre: "", telefono: "", metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: true, tasa: 900 }), /ya no está disponible/);
+  assert.deepEqual((await t.apartadosTaquilla(f.id)).map((x) => x.codigo), [codAp]);
+  assert.equal(await t.cobrarApartado(codAp, { metodo: "pago_movil", referencia: "778811", bono: "", vendedorId: admin, puedeCortesia: false, tasa: 950 }), codAp);
+  assert.equal((await orden(codAp)).estado, "pagada");
+  assert.equal(await estadoDe(f.id, 150), "vendida");
+  assert.equal((await db().select().from(entradas).where(eq(entradas.ordenId, (await orden(codAp)).id))).length, 2);
+  await falla(t.cobrarApartado(codAp, { metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: false, tasa: 950 }), /ya no existe/);
+  assert.equal((await t.apartadosTaquilla(f.id)).length, 0);
+  const codLib = await t.apartarEnTaquilla({ funcionId: f.id, numeros: [152], nombre: "No volvió", telefono: "04140000000", duracion: "30", vendedorId: admin, tasa: 900 });
+  await t.liberarApartado(codLib);
+  assert.equal(await estadoDe(f.id, 152), "libre");
+  const codVence = await t.apartarEnTaquilla({ funcionId: f.id, numeros: [153], nombre: "Se venció", telefono: "04140000001", duracion: "30", vendedorId: admin, tasa: 900 });
+  await db().update(butacas).set({ apartadaHasta: new Date(Date.now() - 1000) }).where(and(eq(butacas.funcionId, f.id), eq(butacas.numero, 153)));
+  await db().update(ordenes).set({ venceEl: new Date(Date.now() - 1000) }).where(eq(ordenes.codigo, codVence));
+  await falla(t.cobrarApartado(codVence, { metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: false, tasa: 900 }), /se venció/);
+  await t.limpiarVencidas(); // corre cada vez que alguien abre el plano
+  assert.equal(await estadoDe(f.id, 153), "libre");
+  paso("taquilla: apartar (nadie más las toma), cobrar después, liberar y vencer");
+
+  // Anular entradas: la butaca vuelve a la venta; sin devolución el dinero queda, con devolución se resta
+  const codAn = await t.venderEnTaquilla({ funcionId: f.id, numeros: [160, 161, 162], nombre: "Anulaciones", telefono: "", metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: true, tasa: 900 });
+  const tresAn = await db().select().from(entradas).where(eq(entradas.ordenId, (await orden(codAn)).id)).orderBy(entradas.numero);
+  await puerta.mover(tresAn[0].codigo, "entrar", admin); // la 160 ya había entrado
+  const [antesAn] = await cierrePorFuncion([f.id]);
+  await falla(t.anularEntradas({ ordenCodigo: codAn, codigos: [tresAn[0].codigo], devolver: false, motivo: "", usuarioId: admin }), /motivo/);
+  const sinDev = await t.anularEntradas({ ordenCodigo: codAn, codigos: [tresAn[0].codigo], devolver: false, motivo: "Se le dio otro puesto", usuarioId: admin });
+  assert.deepEqual(sinDev, { numeros: [160], devuelto: 0 });
+  assert.equal(await estadoDe(f.id, 160), "libre");
+  const [trasSinDev] = await cierrePorFuncion([f.id]);
+  assert.equal(trasSinDev.entradas, antesAn.entradas - 1, "una entrada menos");
+  assert.equal(trasSinDev.dineroUsd, antesAn.dineroUsd, "sin devolución el dinero no cambia");
+  assert.equal(trasSinDev.usadas, antesAn.usadas - 1, "la anulada no cuenta como llegada");
+  const trasPuerta = await puerta.mover(tresAn[0].codigo, "entrar", admin);
+  assert.ok(trasPuerta.resultado === "ok" && trasPuerta.entrada.estado === "anulada" && trasPuerta.hecho?.ok === false, "una entrada anulada no entra");
+  await falla(t.anularEntradas({ ordenCodigo: codAn, codigos: [tresAn[0].codigo], devolver: false, motivo: "otra vez", usuarioId: admin }), /al menos una/);
+  const conDev = await t.anularEntradas({ ordenCodigo: codAn, codigos: [tresAn[1].codigo], devolver: true, motivo: "Pidió devolución", usuarioId: admin });
+  assert.equal(conDev.devuelto, Number(tresAn[1].precioUsd));
+  const [trasConDev] = await cierrePorFuncion([f.id]);
+  assert.equal(Math.round(trasConDev.dineroUsd * 100), Math.round((antesAn.dineroUsd - conDev.devuelto) * 100), "con devolución el dinero baja");
+  // La butaca anulada se vuelve a vender a otra persona, que aún no ha entrado
+  const codNueva = await t.venderEnTaquilla({ funcionId: f.id, numeros: [160], nombre: "Nueva dueña", telefono: "", metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: true, tasa: 900 });
+  assert.equal((await orden(codNueva)).estado, "pagada");
+  const [fAn] = await db().select().from(funciones).where(eq(funciones.id, f.id));
+  assert.equal((await t.estadoPlano(fAn, "equipo")).butacas.find((b) => b.n === 160)?.i, undefined, "la nueva dueña no aparece en la sala por la entrada anulada");
+  paso("anular entradas: la butaca vuelve a la venta, el QR deja de servir; sin devolución el dinero queda y con devolución se resta");
+
   // Cierre por funciones: cuadra con la base y no cuenta los bonos como dinero
   const [cf] = await cierrePorFuncion([f.id]);
   const [esperado] = (await db().execute<{ entradas: number; usadas: number; dinero: string; bonos: string }>(sql`
-    SELECT (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = ${f.id} AND o.estado = 'pagada')::int AS entradas,
-           (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = ${f.id} AND o.estado = 'pagada' AND e.usada_el IS NOT NULL)::int AS usadas,
+    SELECT (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = ${f.id} AND o.estado = 'pagada' AND e.anulada_el IS NULL)::int AS entradas,
+           (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = ${f.id} AND o.estado = 'pagada' AND e.usada_el IS NOT NULL AND e.anulada_el IS NULL)::int AS usadas,
            (SELECT coalesce(sum(p.monto_usd), 0) FROM pagos p JOIN ordenes o ON o.id = p.orden_id WHERE o.funcion_id = ${f.id} AND p.estado = 'confirmado' AND p.metodo NOT IN ('bono', 'cortesia'))::text AS dinero,
            (SELECT coalesce(sum(p.monto_usd), 0) FROM pagos p JOIN ordenes o ON o.id = p.orden_id WHERE o.funcion_id = ${f.id} AND p.estado = 'confirmado' AND p.metodo = 'bono')::text AS bonos`)).rows;
   assert.equal(cf.entradas, esperado.entradas);

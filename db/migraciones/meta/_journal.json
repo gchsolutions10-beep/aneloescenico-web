@@ -57,6 +57,13 @@
       "when": 1795262367742,
       "tag": "0007_reservas",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797112313552,
+      "tag": "0008_anular_entradas",
+      "breakpoints": true
     }
   ]
 }

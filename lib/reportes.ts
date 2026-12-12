@@ -51,7 +51,7 @@ export function ventasPorFuncion(desde: string, hasta: string) {
       coalesce((SELECT sum(p.monto_usd) FROM pagos p JOIN ordenes o2 ON o2.id = p.orden_id WHERE o2.funcion_id = f.id AND p.estado = 'confirmado' AND p.metodo = 'bono'
                 AND ${dia("p.confirmado_el")} BETWEEN ${desde}::date AND ${hasta}::date), 0)::text AS bonos
     FROM funciones f JOIN entradas e ON e.funcion_id = f.id JOIN ordenes o ON o.id = e.orden_id
-    WHERE ${dia("e.creado_el")} BETWEEN ${desde}::date AND ${hasta}::date
+    WHERE ${dia("e.creado_el")} BETWEEN ${desde}::date AND ${hasta}::date AND e.anulada_el IS NULL
     GROUP BY f.id ORDER BY f.fecha_hora DESC NULLS LAST`);
 }
 

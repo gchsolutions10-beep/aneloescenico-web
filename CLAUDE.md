@@ -11,6 +11,8 @@ Sitio, taquilla y gestión de **A-Nelo | Escuela de Teatro** (Acarigua, Venezuel
 ## Dónde está cada cosa
 
 - Cierre de venta: `yaPaso` = inicio + `HORAS_CIERRE` (3 h). Bloquea apartar, vender y reportar pagos; `finalizarPasadas` las marca finalizadas (cron diario, Taquilla y Funciones del panel); `getFunciones` las saca de "próximas" por hora.
+- Taquilla: `apartarEnTaquilla` / `cobrarApartado` / `liberarApartado` (órdenes `canal=taquilla`, `estado=apartada` con `venceEl`); el cobro en sala está en `cobrarEnSala`. Ticket con datos de Pago Móvil/transferencia y QR (`cobros`).
+- Anular: `anularEntradas` marca `entradas.anuladaEl` (la butaca vuelve a libre); con devolución inserta un pago `devolucion` negativo. Toda cuenta de entradas filtra `anulada_el IS NULL`.
 - `lib/taquilla.ts`: butacas, apartado de 15 min, pagos, bonos (`saldoBono` no descuenta), reservas (estado `bloqueada` + `butacas.reserva`), venta en sala. `estadoPlano(f, "publico")` muestra las reservadas como vendidas.
 - Llegada en el plano: `estadoPlano(f, "equipo")` marca `i` ("d" en la sala, "f" salió) en las vendidas; el público nunca lo recibe. `MapaButacas modo="llegada"` dibuja la silueta; `components/panel/SalaEnVivo.tsx` en Taquilla (selector), Validar y Tablero en vivo.
 - `lib/puerta.ts`: solo se da entrada el día de la función (hora de Venezuela); `ingresosDeOtroDia` / `deshacerIngresosDeOtroDia` corrigen ingresos marcados otro día (aviso en la Taquilla). Validación QR, salida temporal y regreso (`movimientos_puerta`). El QR apunta a `/admin/validar?c=CODIGO`.

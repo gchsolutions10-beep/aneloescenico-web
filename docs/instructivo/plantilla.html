@@ -365,6 +365,8 @@ details[open] summary { margin-bottom: 8px; }
     <li>Toca en el plano las butacas que pide el cliente. Cada una se suma al ticket con su precio; la <b>×</b> la quita. El plano se actualiza solo con lo que se vende en línea.</li>
     <li>Elige la <b>forma de pago</b> tocando su botón. En <b>Efectivo</b>, escribe lo que te dieron (o toca $20, $50…) y la caja calcula el <b>vuelto</b> en dólares o en bolívares. En Pago Móvil y transferencia, escribe la referencia.</li>
     <li>Si trae un bono, abre <b>+ bono de regalo</b>, escribe el código y pulsa <span class="boton">Aplicar</span>: el ticket descuenta el saldo y muestra lo que falta cobrar. Para enviarle las entradas por WhatsApp, abre <b>+ Datos del cliente</b>.</li>
+    <li>Al elegir <b>Pago Móvil</b> o <b>Transferencia</b>, el ticket muestra los datos para pagar y el <b>código QR</b>, con el monto en bolívares y el botón <b>Copiar datos para enviar</b>.</li>
+    <li><b>¿Pagará después?</b> Pulsa <span class="boton sec">Apartar para pagar después</span>, escribe nombre y teléfono y elige por cuánto tiempo (30 minutos, 1 hora, 2 horas o hasta 1 hora antes de la función). Nadie más puede tomar esas butacas. Cuando pague, búscalo en <b>Apartadas en taquilla</b> y pulsa <span class="boton">Cobrar</span>; si no vuelve, <b>Liberar</b>. Al vencer el tiempo se liberan solas.</li>
     <li>Pulsa el botón verde <span class="boton">Cobrar</span>. Aparecen los botones para imprimir las entradas, descargarlas en PDF o enviarlas por WhatsApp.</li>
   </ol>
   <figure><img src="{{img 14-taquilla}}" alt="Taquilla con el plano de butacas, el ticket de venta y el cálculo del vuelto"><figcaption>Taquilla: dos butacas en el ticket, pago en efectivo y el vuelto calculado.</figcaption></figure>
@@ -388,6 +390,9 @@ details[open] summary { margin-bottom: 8px; }
   </ol>
   <figure><img src="{{img 14b-puerta}}" alt="Validador de entradas con la cámara y la ficha de la butaca"><figcaption>La puerta: la butaca, quién la compró y qué se puede hacer. Abajo, cuántas personas hay en la sala.</figcaption></figure>
   <p>Si un QR no se lee, escribe el código de letras que aparece debajo del QR. También sigue sirviendo abrir el QR con la cámara normal del teléfono: el enlace lleva a esta misma pantalla. Cada entrada deja pasar a una sola persona; si alguien entró por error, un administrador puede usar <b>Deshacer ingreso</b>.</p>
+
+  <h3>Anular entradas vendidas</h3>
+  <p>Si una entrada ya no corresponde (por ejemplo, la persona entró otro día o se le dio otro puesto), un administrador la anula en <span class="ruta">Taquilla › Pagos de entradas › Todas las compras</span> con <span class="boton sec">Anular…</span>, o desde la ficha de la entrada en <b>Validar entradas</b>. Eliges qué entradas de la compra, si hay <b>devolución</b> o no, y el motivo. La butaca vuelve a la venta y ese QR deja de servir. <b>Sin devolución</b> el dinero sigue contando como cobrado; <b>con devolución</b> se resta del dinero recibido en el cierre.</p>
 
   <h3>Bonos de regalo</h3>
   <p>En <span class="ruta">Funciones › Bonos de regalo</span> pulsa <span class="boton">+ Generar bono</span>, escribe el monto en dólares y entrega el código que aparece. La persona lo usa al pagar sus entradas: si cubre todo, recibe sus entradas al instante; si no, paga la diferencia. El saldo sobrante queda en el bono.</p>

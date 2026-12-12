@@ -135,6 +135,69 @@ export async function accionVender(f: FormData) {
   redirect(destino);
 }
 
+/** Taquilla: aparta butacas para alguien que paga después. */
+export async function accionApartarTaquilla(f: FormData) {
+  const s = await exigirEquipo();
+  const funcionId = entero(f, "funcionId");
+  let destino: string;
+  try {
+    const tasa = await getTasa();
+    const codigo = await t.apartarEnTaquilla({
+      funcionId, numeros: numeros(f), nombre: txt(f, "nombre"), telefono: txt(f, "telefono"), duracion: txt(f, "duracion"),
+      vendedorId: s.id, tasa: tasa?.valor ?? null, puedeReservadas: s.rol !== "vendedor",
+    });
+    destino = `/admin/taquilla?funcion=${funcionId}&apartada=${codigo}`;
+  } catch (e) {
+    destino = conError(`/admin/taquilla?funcion=${funcionId}`, e);
+  }
+  updateTag("cupos");
+  redirect(destino);
+}
+
+/** Taquilla: cobra un apartado (ya pagaron) y emite sus entradas. */
+export async function accionCobrarApartado(f: FormData) {
+  const s = await exigirEquipo();
+  const funcionId = entero(f, "funcionId");
+  const codigo = txt(f, "apartado");
+  let destino: string;
+  try {
+    const tasa = await getTasa();
+    const vendida = await t.cobrarApartado(codigo, {
+      metodo: txt(f, "metodo"), referencia: txt(f, "referencia"), bono: txt(f, "bono"), vendedorId: s.id, puedeCortesia: s.rol !== "vendedor", tasa: tasa?.valor ?? null,
+    });
+    destino = `/admin/taquilla?funcion=${funcionId}&vendida=${vendida}`;
+  } catch (e) {
+    destino = conError(`/admin/taquilla?funcion=${funcionId}&cobrar=${codigo}`, e);
+  }
+  updateTag("cupos");
+  redirect(destino);
+}
+
+/** Taquilla: libera un apartado (el cliente no volvió). */
+export async function accionLiberarApartado(f: FormData) {
+  await exigirEquipo();
+  await t.liberarApartado(txt(f, "apartado"));
+  updateTag("cupos");
+  redirect(`/admin/taquilla?funcion=${entero(f, "funcionId")}&ok=${Date.now()}`);
+}
+
+/** Anula entradas de una compra pagada; sus butacas vuelven a la venta. Solo administradores. */
+export async function accionAnularEntradas(f: FormData) {
+  const s = await exigirAdmin();
+  const orden = txt(f, "orden");
+  let destino: string;
+  try {
+    const r = await t.anularEntradas({
+      ordenCodigo: orden, codigos: f.getAll("entradas").map(String), devolver: txt(f, "devolver") === "si", motivo: txt(f, "motivo"), usuarioId: s.id,
+    });
+    destino = `/admin/pagos?q=${orden}&anuladas=${r.numeros.join(",")}&devuelto=${r.devuelto}#compras`;
+  } catch (e) {
+    destino = conError(`/admin/pagos?q=${orden}&anular=${orden}`, e);
+  }
+  updateTag("cupos");
+  redirect(destino);
+}
+
 /** Puerta: lee una entrada escaneada o escrita. */
 export async function consultarEntrada(codigo: string): Promise<Consulta> {
   await exigirEquipo();

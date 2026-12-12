@@ -3,7 +3,7 @@
 // de modo que dos personas tocando la misma butaca a la vez nunca la obtienen ambas.
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { enviarCorreo, urlBase } from "./correo";
 import { generarButacas } from "./planos";
@@ -21,7 +21,7 @@ export class ErrorTaquilla extends Error {}
 
 export const METODOS: Record<string, string> = {
   pago_movil: "Pago Móvil", transferencia: "Transferencia", bono: "Bono de regalo",
-  efectivo: "Efectivo", punto: "Punto de venta", cortesia: "Cortesía",
+  efectivo: "Efectivo", punto: "Punto de venta", cortesia: "Cortesía", devolucion: "Devolución",
 };
 export const ESTADOS_ORDEN: Record<string, string> = {
   apartada: "Apartada", por_confirmar: "Pago por confirmar", pagada: "Pagada", vencida: "Vencida", rechazada: "Pago rechazado",
@@ -95,7 +95,7 @@ export async function estadoPlano(f: Funcion, vista: "equipo" | "publico" = "equ
     // Quién ya entró a la sala: solo lo ve el equipo.
     vista === "equipo"
       ? db().select({ numero: entradas.numero, fuera: entradas.fueraDesde }).from(entradas).innerJoin(ordenes, eq(entradas.ordenId, ordenes.id))
-        .where(and(eq(entradas.funcionId, f.id), eq(ordenes.estado, "pagada"), sql`${entradas.usadaEl} IS NOT NULL`))
+        .where(and(eq(entradas.funcionId, f.id), eq(ordenes.estado, "pagada"), sql`${entradas.usadaEl} IS NOT NULL`, isNull(entradas.anuladaEl)))
       : Promise.resolve([]),
   ]);
   const llegada = new Map(ingresos.map((x) => [x.numero, x.fuera ? ("f" as const) : ("d" as const)]));
@@ -397,19 +397,135 @@ export async function venderEnTaquilla(v: VentaTaquilla): Promise<string> {
       totalUsd: n2(esCortesia ? 0 : total), tasa: v.tasa ? v.tasa.toFixed(4) : null, estado: "pagada",
     }).returning();
     await tomarButacas(tx, f.id, numeros, o.id, "vendida", null, v.puedeReservadas ? ["libre", "bloqueada"] : ["libre"]);
-    if (esCortesia) {
-      await tx.insert(pagos).values({ ordenId: o.id, metodo: "cortesia", montoUsd: "0", estado: "confirmado", revisadoPor: v.vendedorId, confirmadoEl: new Date() });
-    } else {
-      const cubierto = v.bono ? await aplicarBono(tx, v.bono, o.id, total) : 0;
-      const resto = Math.round((total - cubierto) * 100) / 100;
-      if (resto > 0) {
-        if (v.metodo === "bono") throw new ErrorTaquilla(`El bono solo cubre $${n2(cubierto)}. Elige cómo paga los $${n2(resto)} restantes.`);
-        await tx.insert(pagos).values({ ordenId: o.id, metodo: v.metodo, referencia: v.referencia.replace(/\s/g, ""), montoUsd: n2(resto), montoBs: v.tasa ? n2(enBs(resto, v.tasa)) : null });
-      }
-      await tx.update(pagos).set({ estado: "confirmado", revisadoPor: v.vendedorId, confirmadoEl: new Date() }).where(eq(pagos.ordenId, o.id));
-    }
+    await cobrarEnSala(tx, o, total, v);
     await emitirEntradas(tx, o);
     return o.codigo;
+  });
+}
+
+type DatosCobro = Pick<VentaTaquilla, "metodo" | "referencia" | "bono" | "vendedorId" | "tasa">;
+
+/** Registra el cobro en la sala de una orden: cortesía, bono y el resto con el método elegido, todo confirmado al instante. */
+async function cobrarEnSala(tx: Tx, o: Orden, total: number, v: DatosCobro) {
+  if (v.metodo === "cortesia") {
+    await tx.insert(pagos).values({ ordenId: o.id, metodo: "cortesia", montoUsd: "0", estado: "confirmado", revisadoPor: v.vendedorId, confirmadoEl: new Date() });
+    return;
+  }
+  const cubierto = v.bono ? await aplicarBono(tx, v.bono, o.id, total) : 0;
+  const resto = Math.round((total - cubierto) * 100) / 100;
+  if (resto > 0) {
+    if (v.metodo === "bono") throw new ErrorTaquilla(`El bono solo cubre $${n2(cubierto)}. Elige cómo paga los $${n2(resto)} restantes.`);
+    await tx.insert(pagos).values({ ordenId: o.id, metodo: v.metodo, referencia: v.referencia.replace(/\s/g, ""), montoUsd: n2(resto), montoBs: v.tasa ? n2(enBs(resto, v.tasa)) : null });
+  }
+  await tx.update(pagos).set({ estado: "confirmado", revisadoPor: v.vendedorId, confirmadoEl: new Date() }).where(eq(pagos.ordenId, o.id));
+}
+
+// ---------- Apartar en la taquilla ----------
+
+export const DURACIONES_APARTADO: [string, string][] = [["30", "30 minutos"], ["60", "1 hora"], ["120", "2 horas"], ["funcion", "Hasta 1 hora antes de la función"]];
+
+export type ApartadoTaquilla = {
+  funcionId: number; numeros: number[]; nombre: string; telefono: string; duracion: string;
+  vendedorId: number; tasa: number | null; puedeReservadas?: boolean;
+};
+
+/** Aparta butacas en la sala para alguien que va a pagar después. Nadie más las puede tomar hasta que venza. */
+export async function apartarEnTaquilla(v: ApartadoTaquilla): Promise<string> {
+  const numeros = validarNumeros(v.numeros);
+  if (v.nombre.trim().length < 2) throw new ErrorTaquilla("Escribe el nombre de quien aparta.");
+  if (v.telefono.replace(/\D/g, "").length < 7) throw new ErrorTaquilla("Escribe un teléfono para ubicar a la persona.");
+  if (!DURACIONES_APARTADO.some(([k]) => k === v.duracion)) throw new ErrorTaquilla("Elige por cuánto tiempo se apartan.");
+  return db().transaction(async (tx) => {
+    await limpiarVencidas(tx);
+    const [f] = await tx.select().from(funciones).where(eq(funciones.id, v.funcionId));
+    exigirEnVenta(f);
+    const ahora = Date.now();
+    let vence = v.duracion === "funcion"
+      ? (f.fechaHora ? f.fechaHora.getTime() - 3600_000 : 0)
+      : ahora + Number(v.duracion) * 60_000;
+    if (v.duracion === "funcion" && vence < ahora + 10 * 60_000) throw new ErrorTaquilla("Falta menos de una hora para la función: elige 30 minutos, 1 hora o 2 horas.");
+    // Nunca más allá del cierre de la venta.
+    if (f.fechaHora) vence = Math.min(vence, f.fechaHora.getTime() + HORAS_CIERRE * 3600_000);
+    const { detalle, total } = await detalleYTotal(tx, f, numeros);
+    const [o] = await tx.insert(ordenes).values({
+      codigo: codigoAleatorio(16), funcionId: f.id, canal: "taquilla", compradorNombre: v.nombre.trim(), telefono: v.telefono.trim(),
+      vendedorId: v.vendedorId, detalle, totalUsd: n2(total), tasa: v.tasa ? v.tasa.toFixed(4) : null, venceEl: new Date(vence),
+    }).returning();
+    await tomarButacas(tx, f.id, numeros, o.id, "apartada", new Date(vence), v.puedeReservadas ? ["libre", "bloqueada"] : ["libre"]);
+    return o.codigo;
+  });
+}
+
+/** Apartados de la taquilla que siguen vigentes para una función, el que vence primero arriba. */
+export async function apartadosTaquilla(funcionId: number) {
+  await limpiarVencidas();
+  return db().select().from(ordenes)
+    .where(and(eq(ordenes.funcionId, funcionId), eq(ordenes.canal, "taquilla"), eq(ordenes.estado, "apartada")))
+    .orderBy(asc(ordenes.venceEl));
+}
+
+/** Cobra un apartado de la taquilla: sus butacas pasan a vendidas y se emiten las entradas. */
+export async function cobrarApartado(codigo: string, v: DatosCobro & { puedeCortesia: boolean }): Promise<string> {
+  if (!["efectivo", "pago_movil", "transferencia", "punto", "bono", "cortesia"].includes(v.metodo)) throw new ErrorTaquilla("Elige cómo paga el cliente.");
+  if (v.metodo === "cortesia" && !v.puedeCortesia) throw new ErrorTaquilla("Solo un administrador puede entregar cortesías.");
+  return db().transaction(async (tx) => {
+    await limpiarVencidas(tx);
+    const [o] = await tx.select().from(ordenes).where(eq(ordenes.codigo, codigo)).for("update");
+    if (!o || o.canal !== "taquilla" || o.estado !== "apartada") throw new ErrorTaquilla("Este apartado ya no existe o se venció: sus butacas se liberaron.");
+    const [f] = await tx.select().from(funciones).where(eq(funciones.id, o.funcionId));
+    exigirEnVenta(f);
+    const tomadas = await tx.update(butacas).set({ estado: "vendida", apartadaHasta: null })
+      .where(and(eq(butacas.ordenId, o.id), eq(butacas.estado, "apartada"))).returning({ n: butacas.numero });
+    if (tomadas.length !== o.detalle.length) throw new ErrorTaquilla("Alguna butaca de este apartado ya no está apartada. Revisa el plano.");
+    const esCortesia = v.metodo === "cortesia";
+    const total = esCortesia ? 0 : Number(o.totalUsd);
+    const [pagada] = await tx.update(ordenes).set({
+      estado: "pagada", venceEl: null, vendedorId: v.vendedorId, tasa: v.tasa ? v.tasa.toFixed(4) : o.tasa,
+      ...(esCortesia ? { detalle: o.detalle.map((d) => ({ ...d, precio: 0 })), totalUsd: "0" } : {}),
+    }).where(eq(ordenes.id, o.id)).returning();
+    await cobrarEnSala(tx, pagada, total, v);
+    await emitirEntradas(tx, pagada);
+    return pagada.codigo;
+  });
+}
+
+/** Libera un apartado de la taquilla antes de que venza (el cliente no volvió). */
+export async function liberarApartado(codigo: string) {
+  await db().transaction(async (tx) => {
+    const [o] = await tx.select().from(ordenes).where(eq(ordenes.codigo, codigo)).for("update");
+    if (!o || o.canal !== "taquilla" || o.estado !== "apartada") return;
+    await tx.update(butacas).set({ estado: "libre", ordenId: null, apartadaHasta: null }).where(and(eq(butacas.ordenId, o.id), eq(butacas.estado, "apartada")));
+    await tx.update(ordenes).set({ estado: "anulada", motivo: "Apartado liberado en taquilla" }).where(eq(ordenes.id, o.id));
+  });
+}
+
+// ---------- Anular entradas vendidas ----------
+
+/**
+ * Anula entradas de una compra pagada: su QR deja de servir y sus butacas vuelven a la venta.
+ * Sin devolución, el dinero queda cobrado (por ejemplo, se le dio otro puesto). Con devolución,
+ * se registra un pago negativo por el valor de esas entradas, que se resta del dinero recibido.
+ */
+export async function anularEntradas(v: { ordenCodigo: string; codigos: string[]; devolver: boolean; motivo: string; usuarioId: number }): Promise<{ numeros: number[]; devuelto: number }> {
+  const motivo = v.motivo.trim().slice(0, 200);
+  if (motivo.length < 3) throw new ErrorTaquilla("Escribe el motivo de la anulación.");
+  return db().transaction(async (tx) => {
+    const [o] = await tx.select().from(ordenes).where(eq(ordenes.codigo, v.ordenCodigo)).for("update");
+    if (!o || o.estado !== "pagada") throw new ErrorTaquilla("Solo se anulan entradas de compras pagadas.");
+    const elegidas = v.codigos.length ? await tx.update(entradas).set({ anuladaEl: new Date(), motivoAnulacion: motivo })
+      .where(and(eq(entradas.ordenId, o.id), inArray(entradas.codigo, v.codigos), isNull(entradas.anuladaEl))).returning() : [];
+    if (elegidas.length === 0) throw new ErrorTaquilla("Elige al menos una entrada que no esté anulada.");
+    const numeros = elegidas.map((e) => e.numero).sort((a, b) => a - b);
+    await tx.update(butacas).set({ estado: "libre", ordenId: null, apartadaHasta: null, reserva: null })
+      .where(and(eq(butacas.funcionId, o.funcionId), eq(butacas.ordenId, o.id), inArray(butacas.numero, numeros), eq(butacas.estado, "vendida")));
+    const monto = Math.round(elegidas.reduce((s, e) => s + Number(e.precioUsd), 0) * 100) / 100;
+    if (v.devolver && monto > 0) {
+      await tx.insert(pagos).values({
+        ordenId: o.id, metodo: "devolucion", referencia: motivo.slice(0, 60), montoUsd: n2(-monto),
+        montoBs: o.tasa ? n2(-enBs(monto, Number(o.tasa))) : null, estado: "confirmado", revisadoPor: v.usuarioId, confirmadoEl: new Date(),
+      });
+    }
+    return { numeros, devuelto: v.devolver ? monto : 0 };
   });
 }
 
@@ -467,7 +583,7 @@ export type ResumenFuncion = { ordenes: number; entradas: number; cobrado: numbe
 export async function resumenFuncion(funcionId: number): Promise<ResumenFuncion> {
   const r = await db().execute<{ ordenes: number; entradas: number; cobrado: string }>(sql`
     SELECT (SELECT count(*)::int FROM ordenes WHERE funcion_id = ${funcionId}) AS ordenes,
-           (SELECT count(*)::int FROM entradas WHERE funcion_id = ${funcionId}) AS entradas,
+           (SELECT count(*)::int FROM entradas WHERE funcion_id = ${funcionId} AND anulada_el IS NULL) AS entradas,
            coalesce((SELECT sum(p.monto_usd) FROM pagos p JOIN ordenes o ON o.id = p.orden_id
                      WHERE o.funcion_id = ${funcionId} AND p.estado = 'confirmado' AND p.metodo NOT IN ('bono', 'cortesia')), 0)::text AS cobrado`);
   const x = r.rows[0];

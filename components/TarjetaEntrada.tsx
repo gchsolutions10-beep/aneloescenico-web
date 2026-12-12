@@ -16,9 +16,11 @@ type Props = {
   imagen: string | null;
   logoUrl?: string;
   usada?: boolean;
+  /** Anulada por la escuela: su butaca volvió a la venta y el QR ya no sirve. */
+  anulada?: boolean;
 };
 
-export default function TarjetaEntrada({ d, datos, qrSvg, imagen, logoUrl, usada }: Props) {
+export default function TarjetaEntrada({ d, datos, qrSvg, imagen, logoUrl, usada, anulada }: Props) {
   const p = plano(d, Boolean(imagen));
   const tinta = "#17110f", gris = "#6f625c";
   const sobre = (claro: boolean) => (claro ? d.colorTexto : tinta);
@@ -27,7 +29,7 @@ export default function TarjetaEntrada({ d, datos, qrSvg, imagen, logoUrl, usada
   const etiqueta: CSSProperties = { display: "block", fontSize: u(7.5), fontWeight: 700, letterSpacing: ".12em", textTransform: "uppercase", opacity: 0.8 };
 
   return (
-    <div className={`entrada-d${usada ? " usada" : ""}`} style={{ position: "relative", aspectRatio: `${ANCHO} / ${ALTO}`, containerType: "inline-size", background: d.colorQrFondo, overflow: "hidden", borderRadius: 12, color: tinta, fontFamily: "system-ui, sans-serif", lineHeight: 1.15 }}>
+    <div className={`entrada-d${usada || anulada ? " usada" : ""}`} style={{ position: "relative", aspectRatio: `${ANCHO} / ${ALTO}`, containerType: "inline-size", background: d.colorQrFondo, overflow: "hidden", borderRadius: 12, color: tinta, fontFamily: "system-ui, sans-serif", lineHeight: 1.15 }}>
       <div style={{ ...caja(p.banda), background: d.colorPrincipal }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {imagen && <img src={imagen} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />}
@@ -67,7 +69,8 @@ export default function TarjetaEntrada({ d, datos, qrSvg, imagen, logoUrl, usada
       </div>
       <code style={{ position: "absolute", left: `${((q.x - 20) / ANCHO) * 100}%`, width: `${((q.lado + 40) / ANCHO) * 100}%`, top: `${((p.codigo.y - 9) / ALTO) * 100}%`, textAlign: "center", fontSize: u(11), fontWeight: 700, letterSpacing: ".06em", color: sobre(p.codigo.claro), fontFamily: "ui-monospace, monospace" }}>{codigoLegible(datos.codigo)}</code>
       <span style={{ position: "absolute", left: 0, right: 0, top: `${((p.pie.y - 8) / ALTO) * 100}%`, textAlign: "center", fontSize: u(7.5), color: tenue(p.pie.claro) }}>{PIE}</span>
-      {usada && <strong style={{ position: "absolute", top: "45%", left: "10%", right: "10%", textAlign: "center", background: "#a32a2a", color: "#fff", padding: u(6), borderRadius: u(6), fontSize: u(14), transform: "rotate(-8deg)" }}>Ya utilizada</strong>}
+      {anulada && <strong style={{ position: "absolute", top: "45%", left: "10%", right: "10%", textAlign: "center", background: "#3d0a12", color: "#fff", padding: u(6), borderRadius: u(6), fontSize: u(14), transform: "rotate(-8deg)" }}>Anulada</strong>}
+      {usada && !anulada && <strong style={{ position: "absolute", top: "45%", left: "10%", right: "10%", textAlign: "center", background: "#a32a2a", color: "#fff", padding: u(6), borderRadius: u(6), fontSize: u(14), transform: "rotate(-8deg)" }}>Ya utilizada</strong>}
     </div>
   );
 }

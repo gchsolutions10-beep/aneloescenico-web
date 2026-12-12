@@ -40,7 +40,7 @@ const cuando = (d: Date | null) => (d ? `${fechaCorta(d)} · ${hora(d)}` : null)
 const esDeHoy = (d: Date | null) => Boolean(d && dia(d) === dia(new Date()));
 
 function estadoDe(e: typeof entradas.$inferSelect, estadoOrden: string): EstadoPuerta {
-  if (!VALIDAS.includes(estadoOrden)) return "anulada";
+  if (!VALIDAS.includes(estadoOrden) || e.anuladaEl) return "anulada";
   if (!e.usadaEl) return "sin_usar";
   return e.fueraDesde ? "fuera" : "dentro";
 }
@@ -64,7 +64,7 @@ export async function consultar(codigoCrudo: string): Promise<Consulta> {
       dentro: sql<number>`count(*) FILTER (WHERE ${entradas.usadaEl} IS NOT NULL AND ${entradas.fueraDesde} IS NULL)::int`,
       fuera: sql<number>`count(*) FILTER (WHERE ${entradas.fueraDesde} IS NOT NULL)::int`,
       total: sql<number>`count(*)::int`,
-    }).from(entradas).innerJoin(ordenes, eq(entradas.ordenId, ordenes.id)).where(and(eq(entradas.funcionId, f.fn.id), inArray(ordenes.estado, VALIDAS))),
+    }).from(entradas).innerJoin(ordenes, eq(entradas.ordenId, ordenes.id)).where(and(eq(entradas.funcionId, f.fn.id), inArray(ordenes.estado, VALIDAS), isNull(entradas.anuladaEl))),
   ]);
   return {
     resultado: "ok",
@@ -85,6 +85,7 @@ async function moverUna(codigo: string, movida: Movida, usuarioId: number): Prom
     .innerJoin(ordenes, eq(entradas.ordenId, ordenes.id)).innerJoin(funciones, eq(entradas.funcionId, funciones.id)).where(eq(entradas.codigo, codigo));
   if (!f) return { ok: false, mensaje: "La entrada no existe." };
   if (!VALIDAS.includes(f.estadoOrden)) return { ok: false, mensaje: "Esta entrada fue anulada o reembolsada: no puede entrar." };
+  if (f.e.anuladaEl) return { ok: false, mensaje: `La butaca ${f.e.numero} fue anulada${f.e.motivoAnulacion ? ` (${f.e.motivoAnulacion})` : ""}: esta entrada ya no sirve.` };
   // Solo se entra el día de la función: una entrada de ayer o de mañana no pasa.
   if (movida === "entrar" && !esDeHoy(f.fechaFuncion)) {
     return { ok: false, mensaje: `La butaca ${f.e.numero} es para ${cuando(f.fechaFuncion) ?? "otra fecha"}, no para hoy. No puede entrar.` };
@@ -160,7 +161,7 @@ export type IngresoOtroDia = { codigo: string; numero: number; cuando: string };
 export async function ingresosDeOtroDia(funcionId: number): Promise<IngresoOtroDia[]> {
   const filas = await db().select({ codigo: entradas.codigo, numero: entradas.numero, usadaEl: entradas.usadaEl }).from(entradas)
     .innerJoin(ordenes, eq(entradas.ordenId, ordenes.id)).innerJoin(funciones, eq(entradas.funcionId, funciones.id))
-    .where(and(eq(entradas.funcionId, funcionId), inArray(ordenes.estado, VALIDAS), isNotNull(entradas.usadaEl),
+    .where(and(eq(entradas.funcionId, funcionId), inArray(ordenes.estado, VALIDAS), isNotNull(entradas.usadaEl), isNull(entradas.anuladaEl),
       sql`(${entradas.usadaEl} AT TIME ZONE 'America/Caracas')::date <> (${funciones.fechaHora} AT TIME ZONE 'America/Caracas')::date`))
     .orderBy(asc(entradas.numero));
   return filas.map((x) => ({ codigo: x.codigo, numero: x.numero, cuando: cuando(x.usadaEl) ?? "" }));

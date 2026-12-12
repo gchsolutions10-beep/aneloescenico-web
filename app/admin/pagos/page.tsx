@@ -4,9 +4,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import Cargando from "@/app/admin/loading";
 import { Ayuda, Resultado } from "@/components/Ayuda";
+import Cajon from "@/components/panel/Cajon";
 import { EnviarSinTelefono } from "@/components/panel/EnviarEntradas";
 import { db, schema } from "@/db";
-import { accionConfirmar, accionRechazar, accionReembolsar } from "@/lib/acciones-taquilla";
+import { accionAnularEntradas, accionConfirmar, accionRechazar, accionReembolsar } from "@/lib/acciones-taquilla";
 import { exigirEquipo } from "@/lib/sesion";
 import { ESTADOS_ORDEN, limpiarVencidas, METODOS } from "@/lib/taquilla";
 import { bs, enlaceWhatsApp, fechaCorta, hora, mensajeEntradas, usd } from "@/lib/util";
@@ -52,6 +53,12 @@ async function Pagos({ searchParams }: Props) {
   ]);
   const ids = [...abiertas, ...cerradas].map((x) => x.o.id);
   const delas = ids.length ? await db().select().from(pagos).where(inArray(pagos.ordenId, ids)) : [];
+  // Entradas anuladas por compra (se muestran en la lista) y la compra que se está anulando.
+  const anuladasDe = new Map((ids.length ? await db().select({ orden: schema.entradas.ordenId, n: count() }).from(schema.entradas)
+    .where(and(inArray(schema.entradas.ordenId, ids), sql`${schema.entradas.anuladaEl} IS NOT NULL`)).groupBy(schema.entradas.ordenId) : []).map((x) => [x.orden, x.n]));
+  const esAdmin = s.rol !== "vendedor";
+  const [aAnular] = esAdmin && q.anular ? await unir().where(and(eq(ordenes.codigo, q.anular), eq(ordenes.estado, "pagada"))) : [];
+  const entradasAnular = aAnular ? await db().select().from(schema.entradas).where(eq(schema.entradas.ordenId, aAnular.o.id)).orderBy(asc(schema.entradas.numero)) : [];
   const pagosDe = (id: number) => delas.filter((p) => p.ordenId === id);
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
   const url = (cambios: Record<string, string | number | undefined>) => {
@@ -83,6 +90,7 @@ async function Pagos({ searchParams }: Props) {
         </ol>
       </Ayuda>
       <Resultado searchParams={searchParams} ok="Pago confirmado. Las entradas ya están en la página del comprador." />
+      {q.anuladas && <p className="nota" role="status"><b>{q.anuladas.includes(",") ? `Butacas ${q.anuladas.split(",").join(", ")} anuladas` : `Butaca ${q.anuladas} anulada`}</b>: {q.anuladas.includes(",") ? "ya están libres" : "ya está libre"} para vender. {Number(q.devuelto) > 0 ? `Se registró una devolución de ${usd(q.devuelto)}, que se resta del dinero recibido.` : "Sin devolución: el dinero sigue registrado como cobrado."}</p>}
 
       {recien && (
         <section className="venta-lista" role="status">
@@ -175,7 +183,7 @@ async function Pagos({ searchParams }: Props) {
                   <td className="tc-fec" data-etq="Fecha" style={{ whiteSpace: "nowrap" }}>{fechaCorta(o.creadoEl)}</td>
                   <td className="tc-nom"><Link href={`/orden/${o.codigo}`} target="_blank">{o.compradorNombre || "—"}</Link>{o.canal === "taquilla" && <> <span className="pastilla">Taquilla</span></>}{o.telefono && <><br /><span className="tenue" style={{ fontSize: 12.5 }}>{o.telefono}</span></>}</td>
                   <td className="tc-fun">{titulo}</td>
-                  <td className="tc-but" data-etq="Butacas">{o.detalle.map((d) => d.numero).join(", ")}</td>
+                  <td className="tc-but" data-etq="Butacas">{o.detalle.map((d) => d.numero).join(", ")}{anuladasDe.get(o.id) ? <><br /><span className="pastilla mal">{anuladasDe.get(o.id)} anulada{anuladasDe.get(o.id) === 1 ? "" : "s"}</span></> : null}</td>
                   <td className="tc-pag" data-etq="Pago">{pagosDe(o.id).map((p) => METODOS[p.metodo]).join(" + ")}</td>
                   <td className="tc-tot" data-etq="Total">{usd(o.totalUsd)}</td>
                   <td className="tc-est"><span className={`pastilla${o.estado === "pagada" ? " si" : ""}`}>{ESTADOS_ORDEN[o.estado]}</span></td>
@@ -183,6 +191,7 @@ async function Pagos({ searchParams }: Props) {
                     {o.estado === "pagada" && (o.telefono
                       ? <a className="btn sec chico" target="_blank" rel="noopener" href={whatsapp(fila)} title="Enviar las entradas por WhatsApp">WhatsApp</a>
                       : <EnviarSinTelefono mensaje={mensaje(fila)} enlace={`${base}/orden/${o.codigo}`} />)}
+                    {o.estado === "pagada" && esAdmin && <Link className="btn peligro chico" href={url({ anular: o.codigo })} style={{ marginLeft: 6 }}>Anular…</Link>}
                   </td>
                 </tr>
               ); })}
@@ -199,6 +208,33 @@ async function Pagos({ searchParams }: Props) {
           </nav>
         )}
       </section>
+      {aAnular && (
+        <Cajon key={`anular-${aAnular.o.codigo}`} titulo="Anular entradas" abierto alCerrar={url({ anular: undefined })}
+          descripcion={`${aAnular.o.compradorNombre || "Sin nombre"} · ${aAnular.titulo}${aAnular.fechaHora ? ` · ${fechaCorta(aAnular.fechaHora)}` : ""}`}>
+          <form action={accionAnularEntradas} className="formulario-cajon">
+            <input type="hidden" name="orden" value={aAnular.o.codigo} />
+            <p className="tenue" style={{ fontSize: 14 }}>La butaca de cada entrada anulada <b>vuelve a la venta</b> y su QR <b>deja de servir</b> en la puerta. Queda registrado quién la anuló y por qué.</p>
+            <fieldset className="anular-lista">
+              <legend>¿Qué entradas se anulan?</legend>
+              {entradasAnular.map((e) => (
+                <label key={e.codigo} className="casilla">
+                  <input type="checkbox" name="entradas" value={e.codigo} disabled={Boolean(e.anuladaEl)} />
+                  <span>Butaca {e.numero} · {e.zona} · {usd(e.precioUsd)}
+                    <small style={{ display: "block", fontWeight: 400, color: "var(--a-tenue)" }}>{e.anuladaEl ? `Anulada: ${e.motivoAnulacion}` : e.usadaEl ? `Entró ${fechaCorta(e.usadaEl)} · ${hora(e.usadaEl)}` : "Sin usar"}</small>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <fieldset className="anular-lista">
+              <legend>¿Qué pasa con el dinero?</legend>
+              <label className="casilla"><input type="radio" name="devolver" value="no" defaultChecked /><span>Sin devolución<small style={{ display: "block", fontWeight: 400, color: "var(--a-tenue)" }}>El dinero queda cobrado (por ejemplo, se le dio otro puesto u otra función).</small></span></label>
+              <label className="casilla"><input type="radio" name="devolver" value="si" /><span>Con devolución<small style={{ display: "block", fontWeight: 400, color: "var(--a-tenue)" }}>Se registra que se le devolvió el valor de esas entradas y se resta del dinero recibido.</small></span></label>
+            </fieldset>
+            <div className="campo"><label htmlFor="an-motivo">Motivo</label><input id="an-motivo" name="motivo" required minLength={3} maxLength={200} placeholder="Ej.: entró el 11 dic con su puesto" /></div>
+            <div className="cajon-pie"><button className="btn rojo">Anular las entradas elegidas</button></div>
+          </form>
+        </Cajon>
+      )}
     </>
   );
 }

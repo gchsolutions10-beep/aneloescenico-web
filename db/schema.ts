@@ -182,6 +182,9 @@ export const entradas = pgTable("entradas", {
   validadaPor: integer("validada_por").references(() => usuarios.id),
   /** Salida temporal del recinto: la persona ya entró, salió y puede volver con la misma entrada. */
   fueraDesde: timestamp("fuera_desde", { withTimezone: true }),
+  /** Entrada anulada por el equipo (su butaca vuelve a la venta). El QR deja de servir. */
+  anuladaEl: timestamp("anulada_el", { withTimezone: true }),
+  motivoAnulacion: text("motivo_anulacion").notNull().default(""),
   creadoEl,
 });
 

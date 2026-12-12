@@ -263,6 +263,7 @@ function Ficha({ r, ocupado, puedeDeshacer, accion, siguiente }: { r: Extract<Co
         <span className="tenue">Sala: <b>{r.conteo.dentro}</b> adentro · {r.conteo.fuera} afuera · {r.conteo.total} vendidas</span>
         <div className="acciones">
           <Link className="btn sec chico" href={`/orden/${r.ordenCodigo}`} target="_blank">Ver la compra ↗</Link>
+          {puedeDeshacer && r.estadoOrden === "pagada" && <Link className="btn peligro chico" href={`/admin/pagos?q=${r.ordenCodigo}&anular=${r.ordenCodigo}#compras`}>Anular entradas…</Link>}
           {puedeDeshacer && (e.estado === "dentro" || e.estado === "fuera") && <button type="button" className="btn peligro chico" disabled={ocupado} onClick={() => accion("deshacer")}>Deshacer ingreso</button>}
           <button type="button" className="btn chico" onClick={siguiente}>Siguiente</button>
         </div>

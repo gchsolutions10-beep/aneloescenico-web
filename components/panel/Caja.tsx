@@ -5,7 +5,8 @@ import { bsC, MapaButacas, usdC, usePlanoVivo, useSeleccion } from "@/components
 import { Icono } from "@/components/panel/Icono";
 import { BarraSala } from "@/components/panel/SalaEnVivo";
 import type { NombreIcono } from "@/components/panel/iconos";
-import { accionVender, saldoBonoTaquilla } from "@/lib/acciones-taquilla";
+import { accionApartarTaquilla, accionCobrarApartado, accionVender, saldoBonoTaquilla } from "@/lib/acciones-taquilla";
+import type { Cobros } from "@/lib/datos";
 import type { EstadoPlano } from "@/lib/taquilla";
 
 type Props = {
@@ -15,6 +16,12 @@ type Props = {
   puedeCortesia: boolean;
   /** Un administrador puede vender o regalar las butacas reservadas (invitados, prensa). */
   puedeReservadas: boolean;
+  /** Datos de Pago Móvil y transferencia (con su QR) para dárselos al cliente sin salir de la caja. */
+  cobros: Pick<Cobros, "pagoMovil" | "transferencia">;
+  /** Un apartado de la taquilla que se va a cobrar: sus butacas ya están elegidas. */
+  apartado?: { codigo: string; nombre: string; telefono: string; detalle: { numero: number; zona: string; precio: number }[]; total: number; vence: string };
+  /** Opciones de tiempo para apartar: [valor, texto]. */
+  duraciones: [string, string][];
 };
 
 const METODOS: [string, string, NombreIcono][] = [
@@ -38,10 +45,54 @@ function Cobrar({ total, vacio, metodo, tasa, conBono }: { total: number; vacio:
   );
 }
 
-export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReservadas }: Props) {
+function Apartar({ cantidad }: { cantidad: number }) {
+  const { pending } = useFormStatus();
+  return (
+    <button className="btn caja-cobrar apartar" formAction={accionApartarTaquilla} disabled={cantidad === 0 || pending}>
+      {pending ? "Apartando…" : cantidad === 0 ? "Elige las butacas" : `Apartar ${cantidad} ${cantidad === 1 ? "butaca" : "butacas"}`}
+    </button>
+  );
+}
+
+/** Datos de Pago Móvil o transferencia (y su QR) para dárselos al cliente en la caja. */
+function DatosPago({ metodo, cobros, montoBs, montoUsd }: { metodo: "pago_movil" | "transferencia"; cobros: Props["cobros"]; montoBs: number | null; montoUsd: number }) {
+  const [copiado, setCopiado] = useState(false);
+  const pm = metodo === "pago_movil";
+  const d = pm ? cobros.pagoMovil : cobros.transferencia;
+  const filas: [string, string][] = pm
+    ? [["Banco", d.banco], ["Teléfono", cobros.pagoMovil.telefono], ["Cédula o RIF", d.cedula], ["Titular", d.titular]]
+    : [["Banco", d.banco], ["Cuenta", cobros.transferencia.cuenta], ["Cédula o RIF", d.cedula], ["Titular", d.titular]];
+  const llenos = filas.filter(([, v]) => v);
+  const monto = montoBs != null ? bsC(montoBs) : usdC(montoUsd);
+  if (llenos.length === 0 && !d.qrUrl) return <p className="nota aviso">Faltan los datos de {pm ? "Pago Móvil" : "transferencia"}: se cargan en Ajustes › Cobros y tasa BCV.</p>;
+  return (
+    <div className="caja-datos-pago">
+      <div className="cab"><b>Datos para {pm ? "el Pago Móvil" : "la transferencia"}</b><span className="tenue">Monto: <b style={{ color: "var(--a-texto)" }}>{monto}</b></span></div>
+      <div className="caja-datos-cuerpo">
+        <dl>{llenos.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {d.qrUrl && <img src={d.qrUrl} alt={`Código QR de ${pm ? "Pago Móvil" : "transferencia"}`} />}
+      </div>
+      <button type="button" className="btn sec chico" onClick={async () => {
+        try { await navigator.clipboard.writeText([...llenos.map(([k, v]) => `${k}: ${v}`), `Monto: ${monto}`].join("\n")); setCopiado(true); setTimeout(() => setCopiado(false), 2000); } catch { /* sin portapapeles */ }
+      }}>{copiado ? "Copiado ✓" : "Copiar datos para enviar"}</button>
+    </div>
+  );
+}
+
+export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReservadas, cobros, apartado, duraciones }: Props) {
   const plano = usePlanoVivo(funcion.id, inicial);
   const tocables = puedeReservadas ? ["libre", "bloqueada"] : ["libre"];
-  const { vigentes, perdidas, lineas, total: subtotal, aviso, tocar, limpiar } = useSeleccion(plano, { max: 30, tocables });
+  const sel = useSeleccion(plano, { max: 30, tocables });
+  const { perdidas, aviso, limpiar } = sel;
+  // Al cobrar un apartado, las butacas son las del apartado y no se pueden cambiar.
+  const colorZona = (nombre: string) => plano.zonas.find((z) => z.nombre === nombre)?.color ?? "#ccc";
+  const lineas = apartado ? apartado.detalle.map((d) => ({ n: d.numero, zona: d.zona, color: colorZona(d.zona), precio: d.precio, reserva: undefined as string | undefined })) : sel.lineas;
+  const vigentes = apartado ? apartado.detalle.map((d) => d.numero) : sel.vigentes;
+  const tocar = apartado ? () => {} : sel.tocar;
+  const subtotal = apartado ? apartado.total : sel.total;
+  // "cobrar": se vende ahora; "apartar": se guardan las butacas para pagar después.
+  const [modo, setModo] = useState<"cobrar" | "apartar">("cobrar");
   const [metodo, setMetodo] = useState("efectivo");
   // "venta": el plano para elegir butacas; "llegada": quién ya entró a la sala.
   const [vista, setVista] = useState<"venta" | "llegada">("venta");
@@ -73,10 +124,11 @@ export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReser
   const conReferencia = total > 0 && (metodo === "pago_movil" || metodo === "transferencia" || metodo === "punto");
 
   return (
-    <form action={accionVender} className="registradora">
+    <form action={apartado ? accionCobrarApartado : accionVender} className="registradora">
       <input type="hidden" name="funcionId" value={funcion.id} />
       <input type="hidden" name="numeros" value={vigentes.join(",")} />
       <input type="hidden" name="metodo" value={metodo} />
+      {apartado && <input type="hidden" name="apartado" value={apartado.codigo} />}
 
       <section className="panel caja-plano">
         <div className="pestanas vista-plano" role="tablist" aria-label="Qué muestra el plano">
@@ -92,10 +144,11 @@ export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReser
 
       <aside className="caja-ticket" id="ticket" aria-label="Ticket de venta">
         <header>
-          <small>Ticket de venta</small>
-          <b>{funcion.titulo}</b>
-          <span>{funcion.cuando}{tasa ? ` · Tasa ${bsC(tasa)}` : ""}</span>
+          <small>{apartado ? "Cobrar apartado" : modo === "apartar" ? "Apartar butacas" : "Ticket de venta"}</small>
+          <b>{apartado ? apartado.nombre : funcion.titulo}</b>
+          <span>{apartado ? `${apartado.telefono} · apartado hasta ${apartado.vence}` : `${funcion.cuando}${tasa ? ` · Tasa ${bsC(tasa)}` : ""}`}</span>
         </header>
+        {apartado && <a className="caja-mas" href={`/admin/taquilla?funcion=${funcion.id}`}>← Volver a la venta normal</a>}
 
         <div className="caja-lineas" aria-live="polite">
           {perdidas > 0 && <p className="nota mal">{perdidas === 1 ? "Una butaca se vendió en línea" : `${perdidas} butacas se vendieron en línea`} mientras elegías. Elige {perdidas === 1 ? "otra" : "otras"}.</p>}
@@ -109,7 +162,7 @@ export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReser
                   <i style={{ background: l.color }} aria-hidden="true" />
                   <span>Butaca <b>{l.n}</b><small>{l.zona}{l.reserva ? <> · <em className="caja-reserva">Reservada: {l.reserva}</em></> : null}</small></span>
                   <b>{usdC(l.precio)}</b>
-                  <button type="button" onClick={() => tocar(l.n)} aria-label={`Quitar la butaca ${l.n}`}>×</button>
+                  {apartado ? <span /> : <button type="button" onClick={() => tocar(l.n)} aria-label={`Quitar la butaca ${l.n}`}>×</button>}
                 </li>
               ))}
             </ul>
@@ -117,7 +170,7 @@ export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReser
         </div>
 
         <div className="caja-total">
-          <div><span>{lineas.length} {lineas.length === 1 ? "entrada" : "entradas"}</span>{lineas.length > 0 && <button type="button" className="caja-limpiar" onClick={limpiar}>Vaciar</button>}</div>
+          <div><span>{lineas.length} {lineas.length === 1 ? "entrada" : "entradas"}</span>{lineas.length > 0 && !apartado && <button type="button" className="caja-limpiar" onClick={limpiar}>Vaciar</button>}</div>
           {cubre > 0 && (
             <div className="caja-desc"><span>Subtotal {usdC(subtotal)}</span><span>Bono −{usdC(cubre)}</span></div>
           )}
@@ -125,6 +178,7 @@ export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReser
           {cubre > 0 && <small className="tenue">{total > 0 ? `A cobrar con ${METODOS.find((m) => m[0] === metodo)?.[1]}` : "El bono cubre todo"}</small>}
         </div>
 
+        {modo === "cobrar" ? <>
         <fieldset className="caja-metodos">
           <legend>Forma de pago</legend>
           <div>
@@ -161,6 +215,8 @@ export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReser
           </div>
         )}
 
+        {(metodo === "pago_movil" || metodo === "transferencia") && total > 0 && <DatosPago metodo={metodo} cobros={cobros} montoBs={totalBs} montoUsd={total} />}
+
         {conReferencia && (
           <div className="campo">
             <label htmlFor="c-ref">{metodo === "punto" ? "Número de aprobación (opcional)" : "Referencia del pago"}</label>
@@ -183,7 +239,7 @@ export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReser
           </div>
         ) : metodo !== "cortesia" && <button type="button" className="caja-mas" onClick={() => setConBono(true)}>+ El cliente trae un bono de regalo</button>}
 
-        {conCliente ? (
+        {apartado ? null : conCliente ? (
           <div className="fila" style={{ gridTemplateColumns: "1fr 1fr" }}>
             <div className="campo"><label htmlFor="c-nombre">Nombre</label><input id="c-nombre" name="nombre" autoComplete="off" /></div>
             <div className="campo"><label htmlFor="c-tel">Teléfono</label><input id="c-tel" name="telefono" type="tel" autoComplete="off" placeholder="0414…" /></div>
@@ -191,6 +247,19 @@ export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReser
         ) : <button type="button" className="caja-mas" onClick={() => setConCliente(true)}>+ Datos del cliente (para enviarle las entradas por WhatsApp)</button>}
 
         <Cobrar total={total} vacio={lineas.length === 0 || (metodo === "bono" && saldo != null && saldo < subtotal)} metodo={metodo} tasa={tasa} conBono={cubre > 0} />
+          {!apartado && lineas.length > 0 && <button type="button" className="btn sec caja-apartar" onClick={() => setModo("apartar")}>Apartar para pagar después</button>}
+        </> : (
+          <div className="caja-apartado">
+            <p className="tenue" style={{ fontSize: 13.5 }}>Las butacas quedan apartadas a nombre de esta persona: nadie más las puede tomar, ni en la web ni en otra taquilla. Cuando pague, cóbralas desde la lista <b>Apartadas en taquilla</b>.</p>
+            <div className="campo"><label htmlFor="ap-nombre">Nombre</label><input id="ap-nombre" name="nombre" required minLength={2} autoComplete="off" /></div>
+            <div className="campo"><label htmlFor="ap-tel">Teléfono</label><input id="ap-tel" name="telefono" type="tel" required minLength={7} autoComplete="off" placeholder="0414…" /></div>
+            <div className="campo"><label htmlFor="ap-dur">¿Por cuánto tiempo?</label>
+              <select id="ap-dur" name="duracion" defaultValue="60">{duraciones.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+            </div>
+            <Apartar cantidad={lineas.length} />
+            <button type="button" className="caja-mas" onClick={() => setModo("cobrar")}>← Mejor cobrar ahora</button>
+          </div>
+        )}
       </aside>
 
       {lineas.length > 0 && (

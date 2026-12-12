@@ -9,14 +9,14 @@ import Caja from "@/components/panel/Caja";
 import PestanasCaja from "@/components/panel/PestanasCaja";
 import { db, schema } from "@/db";
 import { cambiarEstadoFuncion } from "@/lib/acciones";
-import { accionDeshacerOtroDia } from "@/lib/acciones-taquilla";
+import { accionDeshacerOtroDia, accionLiberarApartado } from "@/lib/acciones-taquilla";
 import { type CierreFuncion, cierrePorFuncion } from "@/lib/cierre";
 import { ingresosDeOtroDia, type IngresoOtroDia } from "@/lib/puerta";
-import { getCupos } from "@/lib/datos";
+import { getConfig, getCupos } from "@/lib/datos";
 import { hoy } from "@/lib/escuela";
 import { esDinero, movimientos, resumir } from "@/lib/reportes";
 import { exigirEquipo } from "@/lib/sesion";
-import { estadoPlano, finalizarPasadas, METODOS, yaPaso } from "@/lib/taquilla";
+import { apartadosTaquilla, DURACIONES_APARTADO, estadoPlano, finalizarPasadas, METODOS, yaPaso } from "@/lib/taquilla";
 import { getTasa } from "@/lib/tasa";
 import { bs, enlaceWhatsApp, fechaCorta, hora, usd } from "@/lib/util";
 
@@ -33,13 +33,16 @@ async function Taquilla({ searchParams }: Props) {
     getCupos(),
     getTasa(),
   ]);
-  // Las funciones que ya pasaron hace más de un día no se muestran.
   // Las que ya pasaron (tres horas después de empezar) no se venden ni se muestran aquí.
   const vigentes = lista.filter((x) => !yaPaso(x));
   const enVenta = vigentes.filter((x) => x.estado === "a_la_venta");
   const borradores = vigentes.filter((x) => x.estado === "borrador");
   const f = enVenta.find((x) => x.id === Number(q.funcion)) ?? enVenta[0];
   const [plano, [estado], otroDia] = f ? await Promise.all([estadoPlano(f), cierrePorFuncion([f.id]), ingresosDeOtroDia(f.id)]) : [null, [], []];
+  // Apartados de la taquilla para esta función, y el que se está cobrando (si hay).
+  const [apartados, { cobros }] = await Promise.all([f ? apartadosTaquilla(f.id) : Promise.resolve([]), getConfig()]);
+  const cobrar = q.cobrar ? apartados.find((a) => a.codigo === q.cobrar) : undefined;
+  const recienApartado = q.apartada ? apartados.find((a) => a.codigo === q.apartada) : undefined;
 
   // Tu caja de hoy: lo que cobraste tú, en taquilla y confirmando pagos.
   const dia = hoy();
@@ -47,7 +50,7 @@ async function Taquilla({ searchParams }: Props) {
     movimientos(dia, dia, s.id),
     db().select({ codigo: schema.ordenes.codigo, total: schema.ordenes.totalUsd, detalle: schema.ordenes.detalle, cliente: schema.ordenes.compradorNombre, creado: schema.ordenes.creadoEl, funcion: schema.funciones.titulo })
       .from(schema.ordenes).innerJoin(schema.funciones, eq(schema.funciones.id, schema.ordenes.funcionId))
-      .where(and(eq(schema.ordenes.canal, "taquilla"), eq(schema.ordenes.vendedorId, s.id), gte(schema.ordenes.creadoEl, new Date(`${dia}T00:00:00-04:00`))))
+      .where(and(eq(schema.ordenes.canal, "taquilla"), eq(schema.ordenes.estado, "pagada"), eq(schema.ordenes.vendedorId, s.id), gte(schema.ordenes.creadoEl, new Date(`${dia}T00:00:00-04:00`))))
       .orderBy(desc(schema.ordenes.creadoEl)).limit(5),
   ]);
   const dinero = mios.filter(esDinero);
@@ -121,13 +124,42 @@ async function Taquilla({ searchParams }: Props) {
         </div>
       )}
 
+      {recienApartado && <p className="nota" role="status"><b>Butacas {recienApartado.detalle.map((d) => d.numero).join(", ")} apartadas</b> para {recienApartado.compradorNombre} (vencen a las {recienApartado.venceEl ? hora(recienApartado.venceEl) : ""}). Cuando pague, búscalo en <a href="#apartados">Apartadas en taquilla</a> y pulsa Cobrar.</p>}
+      {q.cobrar && !cobrar && <p className="nota mal" role="alert">Ese apartado ya no existe: se cobró, se liberó o se venció.</p>}
       {q.corregidas && <p className="nota" role="status">{q.corregidas === "0" ? "No había entradas que corregir." : `Listo: las butacas ${q.corregidas.split(",").join(", ")} quedaron sin usar y pueden entrar hoy.`}</p>}
       {f && otroDia.length > 0 && <AvisoOtroDia funcionId={f.id} lista={otroDia} esAdmin={s.rol !== "vendedor"} />}
       {f && estado && <EstadoFuncion e={estado} enlace={s.rol !== "vendedor" ? `/admin/cierre?f=${f.id}` : null} actualizar={`/admin/taquilla?funcion=${f.id}`} />}
 
       {f && plano && (plano.butacas.length === 0
         ? <div className="panel vacio"><p>“{f.titulo}” todavía no tiene plano de butacas.</p>{s.rol !== "vendedor" && <Link className="btn" href={`/admin/funciones/${f.id}?tab=butacas`}>Configurar la sala</Link>}</div>
-        : <Caja key={`${f.id}-${q.vendida ?? ""}`} funcion={{ id: f.id, titulo: f.titulo, cuando: f.fechaHora ? `${fechaCorta(f.fechaHora)} · ${hora(f.fechaHora)}` : "Fecha por anunciar" }} inicial={plano} tasa={tasa?.valor ?? null} puedeCortesia={s.rol !== "vendedor"} puedeReservadas={s.rol !== "vendedor"} />
+        : <Caja key={`${f.id}-${q.vendida ?? ""}-${q.apartada ?? ""}-${cobrar?.codigo ?? ""}`} funcion={{ id: f.id, titulo: f.titulo, cuando: f.fechaHora ? `${fechaCorta(f.fechaHora)} · ${hora(f.fechaHora)}` : "Fecha por anunciar" }}
+            inicial={plano} tasa={tasa?.valor ?? null} puedeCortesia={s.rol !== "vendedor"} puedeReservadas={s.rol !== "vendedor"}
+            cobros={{ pagoMovil: cobros.pagoMovil, transferencia: cobros.transferencia }} duraciones={DURACIONES_APARTADO}
+            apartado={cobrar ? { codigo: cobrar.codigo, nombre: cobrar.compradorNombre, telefono: cobrar.telefono, detalle: cobrar.detalle, total: Number(cobrar.totalUsd), vence: cobrar.venceEl ? `${fechaCorta(cobrar.venceEl)} · ${hora(cobrar.venceEl)}` : "" } : undefined} />
+      )}
+
+      {f && apartados.length > 0 && (
+        <section className="panel apartados" id="apartados">
+          <div className="cab">
+            <div><h2>Apartadas en taquilla ({apartados.length})</h2><p className="tenue" style={{ fontSize: 13 }}>Butacas guardadas para quien paga después. Si vence el tiempo, se liberan solas.</p></div>
+          </div>
+          <div className="apartados-lista">
+            {apartados.map((a) => (
+              <article key={a.codigo} className={a.codigo === cobrar?.codigo ? "activo" : undefined}>
+                <div>
+                  <b>{a.compradorNombre}</b>
+                  <span className="tenue">{a.telefono} · {a.detalle.length === 1 ? "Butaca" : "Butacas"} {a.detalle.map((d) => d.numero).join(", ")} · {usd(a.totalUsd)}</span>
+                  <small>Apartadas hasta {a.venceEl ? `${fechaCorta(a.venceEl)} · ${hora(a.venceEl)}` : "—"}</small>
+                </div>
+                <div className="acciones">
+                  <Link className="btn verde" href={`/admin/taquilla?funcion=${f.id}&cobrar=${a.codigo}#ticket`}>Cobrar</Link>
+                  {a.telefono && <a className="btn sec" target="_blank" rel="noopener" href={enlaceWhatsApp(a.telefono)}>WhatsApp</a>}
+                  <form action={accionLiberarApartado}><input type="hidden" name="apartado" value={a.codigo} /><input type="hidden" name="funcionId" value={f.id} /><button className="btn peligro">Liberar</button></form>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
       )}
 
       <section className="panel mi-caja">

@@ -27,13 +27,13 @@ export async function cierrePorFuncion(ids: number[]): Promise<CierreFuncion[]> 
       (SELECT count(*) FROM butacas b WHERE b.funcion_id = f.id AND b.estado = 'bloqueada')::int AS reservadas,
       (SELECT count(*) FROM butacas b WHERE b.funcion_id = f.id AND (b.estado = 'libre' OR (b.estado = 'apartada' AND b.apartada_hasta < now())))::int AS libres,
       (SELECT count(*) FROM butacas b WHERE b.funcion_id = f.id AND (b.estado = 'por_confirmar' OR (b.estado = 'apartada' AND b.apartada_hasta >= now())))::int AS en_proceso,
-      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada')::int AS entradas,
-      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND o.canal = 'web')::int AS en_linea,
-      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND o.canal = 'taquilla')::int AS taquilla,
-      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND e.precio_usd = 0)::int AS cortesias,
-      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND e.usada_el IS NOT NULL)::int AS usadas,
-      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND e.usada_el IS NOT NULL AND e.fuera_desde IS NULL)::int AS dentro,
-      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND e.fuera_desde IS NOT NULL)::int AS fuera,
+      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND e.anulada_el IS NULL)::int AS entradas,
+      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND e.anulada_el IS NULL AND o.canal = 'web')::int AS en_linea,
+      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND e.anulada_el IS NULL AND o.canal = 'taquilla')::int AS taquilla,
+      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND e.anulada_el IS NULL AND e.precio_usd = 0)::int AS cortesias,
+      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND e.anulada_el IS NULL AND e.usada_el IS NOT NULL)::int AS usadas,
+      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND e.anulada_el IS NULL AND e.usada_el IS NOT NULL AND e.fuera_desde IS NULL)::int AS dentro,
+      (SELECT count(*) FROM entradas e JOIN ordenes o ON o.id = e.orden_id WHERE e.funcion_id = f.id AND o.estado = 'pagada' AND e.anulada_el IS NULL AND e.fuera_desde IS NOT NULL)::int AS fuera,
       coalesce((SELECT sum(p.monto_usd) FROM pagos p JOIN ordenes o ON o.id = p.orden_id WHERE o.funcion_id = f.id AND p.estado = 'confirmado' AND p.metodo NOT IN ('bono', 'cortesia')), 0)::float AS dinero_usd,
       coalesce((SELECT sum(p.monto_bs) FROM pagos p JOIN ordenes o ON o.id = p.orden_id WHERE o.funcion_id = f.id AND p.estado = 'confirmado' AND p.metodo NOT IN ('bono', 'cortesia')), 0)::float AS dinero_bs,
       coalesce((SELECT sum(p.monto_usd) FROM pagos p JOIN ordenes o ON o.id = p.orden_id WHERE o.funcion_id = f.id AND p.estado = 'confirmado' AND p.metodo = 'bono'), 0)::float AS bonos_usd,
@@ -78,7 +78,7 @@ export async function llegadas(funcionId: number): Promise<{ tramo: string; n: n
   const r = await filas<{ tramo: string; n: number }>(sql`
     SELECT to_char(date_trunc('hour', t) + floor(extract(minute FROM t) / 10) * interval '10 minutes', 'HH24:MI') AS tramo, count(*)::int AS n
     FROM (SELECT e.usada_el AT TIME ZONE 'America/Caracas' AS t FROM entradas e JOIN ordenes o ON o.id = e.orden_id
-          WHERE e.funcion_id = ${funcionId} AND o.estado = 'pagada' AND e.usada_el IS NOT NULL) x
+          WHERE e.funcion_id = ${funcionId} AND o.estado = 'pagada' AND e.anulada_el IS NULL AND e.usada_el IS NOT NULL) x
     GROUP BY 1 ORDER BY 1`);
   return r.map((x) => ({ tramo: x.tramo, n: Number(x.n) }));
 }

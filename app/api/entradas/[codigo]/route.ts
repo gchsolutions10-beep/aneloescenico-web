@@ -1,7 +1,7 @@
 // Entradas en PDF: una página por entrada, con su código QR, para guardarlas en el teléfono
 // o imprimirlas y entrar a la función sin conexión. Solo para compras ya pagadas.
 // Usa el diseño de la función (lib/diseno-entrada): las mismas medidas que la entrada en la web.
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { clip, endPath, PDFDocument, type PDFFont, type PDFImage, type PDFPage, popGraphicsState, pushGraphicsState, rectangle, rgb, StandardFonts } from "pdf-lib";
 import { db, schema } from "@/db";
@@ -64,10 +64,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ codigo: 
   if (!o || o.estado !== "pagada") return NextResponse.json({ error: "No hay entradas para esta compra." }, { status: 404 });
   const [[f], entradas, config] = await Promise.all([
     db().select().from(schema.funciones).where(eq(schema.funciones.id, o.funcionId)),
-    db().select().from(schema.entradas).where(eq(schema.entradas.ordenId, o.id)).orderBy(asc(schema.entradas.numero)),
+    db().select().from(schema.entradas).where(and(eq(schema.entradas.ordenId, o.id), isNull(schema.entradas.anuladaEl))).orderBy(asc(schema.entradas.numero)),
     getConfig(),
   ]);
   const { escuela } = config;
+  if (entradas.length === 0) return NextResponse.json({ error: "Las entradas de esta compra fueron anuladas." }, { status: 404 });
   const base = process.env.SITIO_URL?.replace(/\/$/, "") || new URL(req.url).origin;
   const d: DisenoEntrada = normalizar(f.disenoEntrada);
 

@@ -55,7 +55,7 @@ async function InicioAdmin({ searchParams }: Props) {
     movimientos(desdeGrafico, hoyStr),
     db().execute<{ mes: number; hoy: number }>(sql`
       SELECT count(*) FILTER (WHERE (creado_el AT TIME ZONE 'America/Caracas')::date >= ${inicioMes}::date)::int AS mes,
-             count(*) FILTER (WHERE (creado_el AT TIME ZONE 'America/Caracas')::date = ${hoyStr}::date)::int AS hoy FROM entradas`).then((r) => r.rows[0]),
+             count(*) FILTER (WHERE (creado_el AT TIME ZONE 'America/Caracas')::date = ${hoyStr}::date)::int AS hoy FROM entradas WHERE anulada_el IS NULL`).then((r) => r.rows[0]),
     db().select().from(schema.funciones).where(eq(schema.funciones.estado, "a_la_venta")).orderBy(asc(schema.funciones.fechaHora)).limit(4),
     getCupos(),
     db().execute<{ total: number; pagadas: number; confirmar: number }>(sql`

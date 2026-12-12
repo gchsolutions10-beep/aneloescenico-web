@@ -139,7 +139,7 @@ async function Orden({ params }: Props) {
         </div>
         <div className="entradas">
           {entradas.map((e, i) => (
-            <TarjetaEntrada key={e.id} d={d} imagen={imagen} qrSvg={qrs[i]} logoUrl={config.escuela.icono512 || config.escuela.logoUrl} usada={Boolean(e.usadaEl)}
+            <TarjetaEntrada key={e.id} d={d} imagen={imagen} qrSvg={qrs[i]} logoUrl={config.escuela.icono512 || config.escuela.logoUrl} usada={Boolean(e.usadaEl)} anulada={Boolean(e.anuladaEl)}
               datos={{ escuela: config.escuela.nombre, titulo: f.titulo, fecha, lugar: f.lugar, numero: e.numero, zona: e.zona, comprador: o.compradorNombre ?? "", codigo: e.codigo }} />
           ))}
         </div>

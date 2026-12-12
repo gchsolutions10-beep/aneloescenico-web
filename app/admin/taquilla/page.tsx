@@ -14,9 +14,9 @@ import { getCupos } from "@/lib/datos";
 import { hoy } from "@/lib/escuela";
 import { esDinero, movimientos, resumir } from "@/lib/reportes";
 import { exigirEquipo } from "@/lib/sesion";
-import { estadoPlano, METODOS } from "@/lib/taquilla";
+import { estadoPlano, finalizarPasadas, METODOS, yaPaso } from "@/lib/taquilla";
 import { getTasa } from "@/lib/tasa";
-import { bs, enlaceWhatsApp, fechaCorta, haceHoras, hora, usd } from "@/lib/util";
+import { bs, enlaceWhatsApp, fechaCorta, hora, usd } from "@/lib/util";
 
 export const metadata = { title: "Taquilla" };
 type Props = { searchParams: Promise<Record<string, string>> };
@@ -25,14 +25,15 @@ async function Taquilla({ searchParams }: Props) {
   const s = await exigirEquipo();
   const q = await searchParams;
   await connection();
-  const ayer = haceHoras(24);
+  await finalizarPasadas();
   const [lista, cupos, tasa] = await Promise.all([
     db().select().from(schema.funciones).where(inArray(schema.funciones.estado, ["a_la_venta", "borrador"])).orderBy(asc(schema.funciones.fechaHora)),
     getCupos(),
     getTasa(),
   ]);
   // Las funciones que ya pasaron hace más de un día no se muestran.
-  const vigentes = lista.filter((x) => !x.fechaHora || x.fechaHora > ayer);
+  // Las que ya pasaron (tres horas después de empezar) no se venden ni se muestran aquí.
+  const vigentes = lista.filter((x) => !yaPaso(x));
   const enVenta = vigentes.filter((x) => x.estado === "a_la_venta");
   const borradores = vigentes.filter((x) => x.estado === "borrador");
   const f = enVenta.find((x) => x.id === Number(q.funcion)) ?? enVenta[0];

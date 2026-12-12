@@ -11,7 +11,7 @@ import { db, schema } from "@/db";
 import { borrarFuncion, cambiarEstadoFuncion } from "@/lib/acciones";
 import { getCupos } from "@/lib/datos";
 import { exigirAdmin } from "@/lib/sesion";
-import { resumenFuncion } from "@/lib/taquilla";
+import { finalizarPasadas, resumenFuncion } from "@/lib/taquilla";
 import { aInputLocal, ESTADOS_FUNCION, fechaCorta, hora, usd } from "@/lib/util";
 
 export const metadata = { title: "Funciones" };
@@ -23,6 +23,7 @@ const FILTROS: [string, string][] = [["", "Todas"], ["a_la_venta", "A la venta"]
 async function Funciones({ searchParams }: Props) {
   await exigirAdmin();
   const q = await searchParams;
+  await finalizarPasadas();
   const [todas, salas, cupos] = await Promise.all([
     db().select().from(schema.funciones).orderBy(desc(schema.funciones.fechaHora)),
     db().select().from(schema.salas).orderBy(asc(schema.salas.id)),

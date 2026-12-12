@@ -1,12 +1,13 @@
 // Tarea diaria (Vercel Cron, ver vercel.json): genera las mensualidades del mes y envía
 // los recordatorios por correo. Vercel la llama con "Authorization: Bearer CRON_SECRET".
 import { inArray } from "drizzle-orm";
+import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
 import { enviarCorreo, leerConfigCorreo, urlBase } from "@/lib/correo";
 import { getConfig } from "@/lib/datos";
 import { cargosPorAvisar, generarMensualidades, periodoActual } from "@/lib/escuela";
-import { limpiarVencidas } from "@/lib/taquilla";
+import { finalizarPasadas, limpiarVencidas } from "@/lib/taquilla";
 import { actualizarTasa } from "@/lib/tasa";
 
 export async function GET(req: Request) {
@@ -16,6 +17,8 @@ export async function GET(req: Request) {
   const { cobros } = await getConfig();
   const generadas = await generarMensualidades(periodoActual(), cobros.diaVencimiento);
   await limpiarVencidas();
+  const finalizadas = await finalizarPasadas();
+  if (finalizadas) { revalidateTag("funciones", { expire: 0 }); revalidateTag("cupos", { expire: 0 }); }
   if (!cobros.tasaManual) await actualizarTasa();
 
   let avisos = 0;
@@ -36,5 +39,5 @@ export async function GET(req: Request) {
     await enviar(porVencer, "recordadoEl", "Recordatorio de pago", "Te recordamos que este pago está por vencer:");
     await enviar(enMora, "moraAvisadaEl", "Tienes un pago vencido", "Este pago ya venció y sigue pendiente:");
   }
-  return NextResponse.json({ generadas, avisos });
+  return NextResponse.json({ generadas, avisos, finalizadas });
 }

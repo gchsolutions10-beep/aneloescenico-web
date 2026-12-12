@@ -129,8 +129,22 @@ async function detalleYTotal(tx: Tx, f: Funcion, numeros: number[]) {
   return { detalle, total: detalle.reduce((s, d) => s + d.precio, 0) };
 }
 
-/** La función terminó hace más de tres horas (o nunca tuvo fecha: entonces no ha pasado). */
-export const yaPaso = (f: Pick<Funcion, "fechaHora">) => Boolean(f.fechaHora && f.fechaHora.getTime() + 3 * 3600_000 < Date.now());
+/** Horas después del inicio en que se cierra la venta (la función ya terminó). */
+export const HORAS_CIERRE = 3;
+
+/** La función empezó hace más de tres horas (o nunca tuvo fecha: entonces no ha pasado). Desde ahí no se vende. */
+export const yaPaso = (f: Pick<Funcion, "fechaHora">) => Boolean(f.fechaHora && f.fechaHora.getTime() + HORAS_CIERRE * 3600_000 < Date.now());
+
+/**
+ * Marca como finalizadas las funciones a la venta que ya pasaron. Así salen de la taquilla y
+ * de la cartelera, y se conservan en los reportes. Devuelve cuántas cambió.
+ */
+export async function finalizarPasadas(): Promise<number> {
+  const r = await db().update(funciones).set({ estado: "finalizada" })
+    .where(and(eq(funciones.estado, "a_la_venta"), sql`${funciones.fechaHora} + make_interval(hours => ${HORAS_CIERRE}) < now()`))
+    .returning({ id: funciones.id });
+  return r.length;
+}
 
 function exigirEnVenta(f: Funcion | undefined): asserts f is Funcion {
   if (!f || f.estado !== "a_la_venta") throw new ErrorTaquilla("Esta función no está a la venta.");
@@ -229,6 +243,8 @@ export async function reportarPago(codigo: string, d: DatosPago): Promise<Orden[
     const [o] = await tx.select().from(ordenes).where(eq(ordenes.codigo, codigo)).for("update");
     if (!o) throw new ErrorTaquilla("No encontramos esa orden.");
     if (o.estado !== "apartada" && o.estado !== "vencida") throw new ErrorTaquilla("Esta orden ya no admite un pago nuevo.");
+    const [fo] = await tx.select({ fechaHora: funciones.fechaHora }).from(funciones).where(eq(funciones.id, o.funcionId));
+    if (fo && yaPaso(fo)) throw new ErrorTaquilla("Esta función ya se presentó: no se pueden reportar pagos nuevos. Si ya pagaste, escríbenos por WhatsApp.");
 
     const numeros = o.detalle.map((x) => x.numero);
     const total = Number(o.totalUsd);

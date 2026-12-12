@@ -232,6 +232,23 @@ async function main() {
   assert.ok((await llegadas(f.id)).reduce((x, r) => x + r.n, 0) === cf.usadas, "el ritmo de llegada suma todos los ingresos");
   paso("cierre por funciones: entradas, dinero sin bonos, bonos aparte y llegadas cuadran con la base");
 
+  // Una función que ya pasó (tres horas después de empezar) no se vende ni recibe pagos, y se finaliza sola
+  const [fp] = await db().insert(funciones).values({ slug: "prueba-pasada-" + Date.now(), titulo: "Función que ya pasó", estado: "a_la_venta", fechaHora: new Date(Date.now() + 3600_000) }).returning();
+  await t.crearPlano(fp.id, sala.id);
+  const codP = await t.apartar(fp.id, [5, 6], CFG); // se aparta antes de que empiece
+  await db().update(funciones).set({ fechaHora: new Date(Date.now() - 3.5 * 3600_000) }).where(eq(funciones.id, fp.id)); // empezó hace 3 h 30
+  await falla(t.apartar(fp.id, [7], CFG), /ya pasó/);
+  await falla(t.venderEnTaquilla({ funcionId: fp.id, numeros: [8], nombre: "", telefono: "", metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: true, tasa: 900 }), /ya pasó/);
+  await falla(t.reportarPago(codP, pagoMovil()), /ya se presentó/);
+  assert.equal((await orden(codP)).estado, "apartada", "el intento fallido no cambia la orden");
+  const [fq] = await db().insert(funciones).values({ slug: "prueba-reciente-" + Date.now(), titulo: "Empezó hace 2 horas", estado: "a_la_venta", fechaHora: new Date(Date.now() - 2 * 3600_000) }).returning();
+  assert.ok((await t.finalizarPasadas()) >= 1);
+  const estadoDeF = async (id: number) => (await db().select({ e: funciones.estado }).from(funciones).where(eq(funciones.id, id)))[0].e;
+  assert.equal(await estadoDeF(fp.id), "finalizada");
+  assert.equal(await estadoDeF(fq.id), "a_la_venta", "dentro de las tres horas sigue a la venta");
+  assert.equal(await estadoDeF(f.id), "a_la_venta", "las funciones futuras no se tocan");
+  paso("una función que ya pasó no se vende ni recibe pagos, y se marca finalizada sola; las demás no se tocan");
+
   // Diseño de la entrada
   assert.deepEqual(diseno.normalizar(null), diseno.DISENO_INICIAL);
   assert.equal(diseno.normalizar({ posicion: "volando", colorQr: "rojo", estilo: "completa" }).posicion, "centro");

@@ -144,7 +144,12 @@ export async function getFunciones() {
   // "En preventa" depende de la hora; se calcula aquí, dentro de la caché, para que las páginas sigan siendo estáticas.
   const ahora = new Date();
   const lista = todas.map((f) => ({ ...f, enPreventa: Boolean(f.preventaHasta && ahora <= f.preventaHasta) }));
-  return { proximas: lista.filter((f) => f.estado === "a_la_venta"), pasadas: lista.filter((f) => f.estado === "finalizada").reverse() };
+  // Una función deja de venderse tres horas después de empezar (misma regla que yaPaso en lib/taquilla).
+  const paso = (f: (typeof lista)[number]) => Boolean(f.fechaHora && f.fechaHora.getTime() + 3 * 3600_000 < ahora.getTime());
+  return {
+    proximas: lista.filter((f) => f.estado === "a_la_venta" && !paso(f)),
+    pasadas: lista.filter((f) => f.estado === "finalizada" || (f.estado === "a_la_venta" && paso(f))).reverse(),
+  };
 }
 
 /** Una función con sus zonas de precio y su elenco, para la página de detalle. */

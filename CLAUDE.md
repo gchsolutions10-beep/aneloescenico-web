@@ -10,6 +10,7 @@ Sitio, taquilla y gestión de **A-Nelo | Escuela de Teatro** (Acarigua, Venezuel
 
 ## Dónde está cada cosa
 
+- Cierre de venta: `yaPaso` = inicio + `HORAS_CIERRE` (3 h). Bloquea apartar, vender y reportar pagos; `finalizarPasadas` las marca finalizadas (cron diario, Taquilla y Funciones del panel); `getFunciones` las saca de "próximas" por hora.
 - `lib/taquilla.ts`: butacas, apartado de 15 min, pagos, bonos (`saldoBono` no descuenta), reservas (estado `bloqueada` + `butacas.reserva`), venta en sala. `estadoPlano(f, "publico")` muestra las reservadas como vendidas.
 - `lib/puerta.ts`: validación QR, salida temporal y regreso (`movimientos_puerta`). El QR apunta a `/admin/validar?c=CODIGO`.
 - `lib/diseno-entrada.ts` + `lib/adornos.ts` + `components/TarjetaEntrada.tsx`: una sola geometría (300 × 500) para la entrada web y el PDF (`app/api/entradas/[codigo]`). QR siempre oscuro sobre claro (contraste ≥ 4.5), ningún adorno encima.

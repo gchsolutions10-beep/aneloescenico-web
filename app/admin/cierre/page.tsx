@@ -1,4 +1,4 @@
-import { desc } from "drizzle-orm";
+import { desc, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { Suspense } from "react";
 import Cargando from "@/app/admin/loading";
@@ -6,11 +6,12 @@ import { Ayuda, Encabezado } from "@/components/Ayuda";
 import { RefrescoAuto } from "@/components/MisCompras";
 import { Icono } from "@/components/panel/Icono";
 import Imprimir from "@/components/panel/Imprimir";
+import SalaEnVivo from "@/components/panel/SalaEnVivo";
 import { db, schema } from "@/db";
 import { bonosDistintos, type CierreFuncion, cierrePorFuncion, cierrePorMetodo, llegadas } from "@/lib/cierre";
 import { hoy } from "@/lib/escuela";
 import { exigirAdmin } from "@/lib/sesion";
-import { METODOS } from "@/lib/taquilla";
+import { estadoPlano, METODOS } from "@/lib/taquilla";
 import { bs, ESTADOS_FUNCION, fechaCorta, hora, usd } from "@/lib/util";
 
 export const metadata = { title: "Cierre por funciones" };
@@ -48,6 +49,8 @@ async function Cierre({ searchParams }: Props) {
   const [funciones, metodos, nBonos] = await Promise.all([cierrePorFuncion(ids), cierrePorMetodo(ids), bonosDistintos(ids)]);
   const deHoy = funciones.filter((f) => f.fecha && diaDe(f.fecha) === dia);
   const ritmos = await Promise.all(deHoy.map((f) => llegadas(f.id)));
+  const filasHoy = deHoy.length ? await db().select().from(schema.funciones).where(inArray(schema.funciones.id, deHoy.map((f) => f.id))) : [];
+  const planosHoy = await Promise.all(deHoy.map(async (f) => { const fila = filasHoy.find((x) => x.id === f.id); return fila ? estadoPlano(fila) : null; }));
 
   const suma = (k: keyof CierreFuncion) => funciones.reduce((a, f) => a + Number(f[k]), 0);
   const t = {
@@ -130,6 +133,7 @@ async function Cierre({ searchParams }: Props) {
                   </div>
                 )}
               </div>
+              {planosHoy[i] && planosHoy[i]!.butacas.length > 0 && <SalaEnVivo funcionId={f.id} inicial={planosHoy[i]!} titulo="La sala en vivo" />}
             </section>
           );
         })}

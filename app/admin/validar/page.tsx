@@ -2,7 +2,10 @@ import { Suspense } from "react";
 import Cargando from "@/app/admin/loading";
 import { Ayuda, Encabezado } from "@/components/Ayuda";
 import Puerta from "@/components/panel/Puerta";
-import { consultar } from "@/lib/puerta";
+import SalaEnVivo from "@/components/panel/SalaEnVivo";
+import { consultar, funcionesDeHoy } from "@/lib/puerta";
+import { estadoPlano } from "@/lib/taquilla";
+import { hora } from "@/lib/util";
 import { exigirEquipo } from "@/lib/sesion";
 
 export const metadata = { title: "Validar entradas" };
@@ -13,6 +16,8 @@ async function Validar({ searchParams }: Props) {
   const q = await searchParams;
   // Si el QR se abrió con la cámara del teléfono, llega aquí con ?c=CODIGO y se muestra de una vez.
   const inicial = q.c ? await consultar(q.c) : null;
+  const hoy = await funcionesDeHoy();
+  const salas = await Promise.all(hoy.map(async (f) => ({ f, plano: await estadoPlano(f) })));
 
   return (
     <>
@@ -33,6 +38,9 @@ async function Validar({ searchParams }: Props) {
         </ol>
       </Ayuda>
       <Puerta key={q.c ?? "puerta"} inicial={inicial} puedeDeshacer={s.rol !== "vendedor"} />
+      {salas.filter((x) => x.plano.butacas.length > 0).map(({ f, plano }) => (
+        <SalaEnVivo key={f.id} funcionId={f.id} inicial={plano} titulo={`La sala hoy · ${f.titulo}${f.fechaHora ? ` · ${hora(f.fechaHora)}` : ""}`} />
+      ))}
     </>
   );
 }

@@ -215,6 +215,14 @@ async function main() {
   assert.ok(nada.resultado === "ok" && nada.hecho?.ok === false, "una ya adentro no vuelve a entrar");
   const sale = await puerta.mover(porNumero(120), "salir", admin, false, [porNumero(121), porNumero(124)]);
   assert.ok(sale.resultado === "ok" && sale.hermanas.filter((h) => h.estado === "fuera").map((h) => h.numero).join() === "121,124");
+  // El plano del equipo marca quién está en la sala; el del público no lo dice
+  const [fSala] = await db().select().from(funciones).where(eq(funciones.id, f.id));
+  const vistaEquipo = await t.estadoPlano(fSala, "equipo"), vistaPublico = await t.estadoPlano(fSala, "publico");
+  const enPlano = (pl: t.EstadoPlano, n: number) => pl.butacas.find((b) => b.n === n)!;
+  assert.equal(enPlano(vistaEquipo, 120).i, "d");
+  assert.equal(enPlano(vistaEquipo, 121).i, "f");
+  assert.equal(enPlano(vistaEquipo, 50).i, undefined, "una butaca libre no tiene llegada");
+  assert.ok(vistaPublico.butacas.every((b) => b.i === undefined), "el público no ve quién entró");
   paso("puerta: de una compra de 5 entran solo las elegidas y las demás después; códigos ajenos se ignoran");
 
   // Una entrada de otro día no entra; los ingresos marcados otro día se corrigen

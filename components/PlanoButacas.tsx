@@ -67,7 +67,15 @@ export function useSeleccion(plano: EstadoPlano, { max, tocables = ["libre"], to
 }
 
 /** El dibujo del plano con su barra de zoom y su leyenda. */
-export function MapaButacas({ plano, vigentes, tocables = ["libre"], tocar }: { plano: EstadoPlano; vigentes: number[]; tocables?: string[]; tocar: (n: number) => void }) {
+/** Silueta de persona para las butacas de quien ya está en la sala. */
+const PERSONA = <svg viewBox="0 0 24 24" aria-hidden="true" className="silueta"><circle cx="12" cy="7.5" r="4.2" fill="currentColor" /><path d="M3.5 22c.6-5 4.2-8 8.5-8s7.9 3 8.5 8z" fill="currentColor" /></svg>;
+
+/**
+ * El dibujo del plano con su barra de zoom y su leyenda. Con `modo="llegada"` (solo el equipo)
+ * las butacas de quien ya entró muestran una persona en vez del número, y no se pueden tocar.
+ */
+export function MapaButacas({ plano, vigentes, tocables = ["libre"], tocar, modo = "venta", barra }: { plano: EstadoPlano; vigentes: number[]; tocables?: string[]; tocar: (n: number) => void; modo?: "venta" | "llegada"; barra?: React.ReactNode }) {
+  const llegada = modo === "llegada";
   const [zoom, setZoom] = useState(1);
   const zona = useMemo(() => new Map(plano.zonas.map((z) => [z.id, z])), [plano]);
   // Los bloques se muestran en el orden de su numeración.
@@ -81,7 +89,7 @@ export function MapaButacas({ plano, vigentes, tocables = ["libre"], tocar }: { 
   return (
     <>
       <div className="plano-barra">
-        <span>{plano.libres} de {plano.total} butacas disponibles</span>
+        {barra ?? <span>{plano.libres} de {plano.total} butacas disponibles</span>}
         <span className="zoom">
           <button type="button" onClick={() => setZoom((z) => Math.max(0.7, z - 0.15))} aria-label="Reducir el plano">−</button>
           <button type="button" onClick={() => setZoom((z) => Math.min(1.6, z + 0.15))} aria-label="Ampliar el plano">+</button>
@@ -97,19 +105,21 @@ export function MapaButacas({ plano, vigentes, tocables = ["libre"], tocar }: { 
                   <div key={i} className="hilera">
                     {fila.map((b) => {
                       const z = zona.get(b.z);
-                      const mia = vigentes.includes(b.n);
+                      const mia = !llegada && vigentes.includes(b.n);
+                      const sala = llegada && b.i ? (b.i === "d" ? "dentro" : "fuera") : null;
+                      const estado = sala === "dentro" ? "en la sala" : sala === "fuera" ? "salió y vuelve" : b.e === "vendida" && llegada ? "vendida, por llegar" : mia ? "elegida" : NOMBRE_ESTADO[b.e] ?? b.e;
                       return (
                         <button
                           key={b.n}
                           type="button"
-                          className={`butaca e-${b.e}${mia ? " mia" : ""}`}
+                          className={`butaca e-${b.e}${mia ? " mia" : ""}${sala ? ` en-sala ${sala}` : ""}`}
                           style={b.e === "libre" && !mia ? { background: z?.color } : undefined}
-                          disabled={!tocables.includes(b.e)}
+                          disabled={llegada || !tocables.includes(b.e)}
                           aria-pressed={mia}
-                          aria-label={`Butaca ${b.n}, ${z?.nombre}, ${usdC(z?.precio ?? 0)}, ${mia ? "elegida" : NOMBRE_ESTADO[b.e] ?? b.e}${b.r ? ` para ${b.r}` : ""}`}
-                          title={b.e === "bloqueada" ? `Reservada${b.r ? `: ${b.r}` : ""}` : undefined}
+                          aria-label={`Butaca ${b.n}, ${z?.nombre}, ${usdC(z?.precio ?? 0)}, ${estado}${b.r ? ` para ${b.r}` : ""}`}
+                          title={sala ? `Butaca ${b.n}: ${estado}` : b.e === "bloqueada" ? `Reservada${b.r ? `: ${b.r}` : ""}` : llegada ? `Butaca ${b.n}` : undefined}
                           onClick={() => tocar(b.n)}
-                        >{b.n}</button>
+                        >{sala ? PERSONA : b.n}</button>
                       );
                     })}
                   </div>
@@ -120,13 +130,23 @@ export function MapaButacas({ plano, vigentes, tocables = ["libre"], tocar }: { 
           </div>
         </div>
       </div>
-      <div className="leyenda">
-        {plano.zonas.map((z) => <span key={z.id}><i style={{ background: z.color }} />{z.nombre} · {usdC(z.precio)}</span>)}
-        <span><i className="l-mia" />Selección</span>
-        <span><i className="l-apartada" />Apartada</span>
-        {plano.butacas.some((b) => b.e === "bloqueada") && <span><i className="l-reservada" />Reservada</span>}
-        <span><i className="l-vendida" />Vendida</span>
-      </div>
+      {llegada ? (
+        <div className="leyenda">
+          <span><i className="l-dentro">{PERSONA}</i>En la sala</span>
+          <span><i className="l-fuera">{PERSONA}</i>Salió y vuelve</span>
+          <span><i className="l-vendida" />Vendida, por llegar</span>
+          {plano.zonas.map((z) => <span key={z.id}><i style={{ background: z.color }} />Libre · {z.nombre}</span>)}
+          {plano.butacas.some((b) => b.e === "bloqueada") && <span><i className="l-reservada" />Reservada</span>}
+        </div>
+      ) : (
+        <div className="leyenda">
+          {plano.zonas.map((z) => <span key={z.id}><i style={{ background: z.color }} />{z.nombre} · {usdC(z.precio)}</span>)}
+          <span><i className="l-mia" />Selección</span>
+          <span><i className="l-apartada" />Apartada</span>
+          {plano.butacas.some((b) => b.e === "bloqueada") && <span><i className="l-reservada" />Reservada</span>}
+          <span><i className="l-vendida" />Vendida</span>
+        </div>
+      )}
     </>
   );
 }

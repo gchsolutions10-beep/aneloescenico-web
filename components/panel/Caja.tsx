@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useFormStatus } from "react-dom";
 import { bsC, MapaButacas, usdC, usePlanoVivo, useSeleccion } from "@/components/PlanoButacas";
 import { Icono } from "@/components/panel/Icono";
+import { BarraSala } from "@/components/panel/SalaEnVivo";
 import type { NombreIcono } from "@/components/panel/iconos";
 import { accionVender, saldoBonoTaquilla } from "@/lib/acciones-taquilla";
 import type { EstadoPlano } from "@/lib/taquilla";
@@ -42,6 +43,8 @@ export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReser
   const tocables = puedeReservadas ? ["libre", "bloqueada"] : ["libre"];
   const { vigentes, perdidas, lineas, total: subtotal, aviso, tocar, limpiar } = useSeleccion(plano, { max: 30, tocables });
   const [metodo, setMetodo] = useState("efectivo");
+  // "venta": el plano para elegir butacas; "llegada": quién ya entró a la sala.
+  const [vista, setVista] = useState<"venta" | "llegada">("venta");
   const [moneda, setMoneda] = useState<"usd" | "bs">("usd");
   const [recibido, setRecibido] = useState("");
   const [conBono, setConBono] = useState(false);
@@ -76,7 +79,15 @@ export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReser
       <input type="hidden" name="metodo" value={metodo} />
 
       <section className="panel caja-plano">
-        <div className="plano-caja"><MapaButacas plano={plano} vigentes={vigentes} tocar={tocar} tocables={tocables} /></div>
+        <div className="pestanas vista-plano" role="tablist" aria-label="Qué muestra el plano">
+          <button type="button" role="tab" aria-selected={vista === "venta"} onClick={() => setVista("venta")}>Para vender</button>
+          <button type="button" role="tab" aria-selected={vista === "llegada"} onClick={() => setVista("llegada")}>Llegada a la sala</button>
+        </div>
+        <div className="plano-caja">
+          {vista === "venta"
+            ? <MapaButacas plano={plano} vigentes={vigentes} tocar={tocar} tocables={tocables} />
+            : <MapaButacas plano={plano} vigentes={[]} tocar={() => {}} modo="llegada" barra={<BarraSala plano={plano} />} />}
+        </div>
       </section>
 
       <aside className="caja-ticket" id="ticket" aria-label="Ticket de venta">

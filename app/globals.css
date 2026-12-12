@@ -324,3 +324,12 @@ body:has(.cargos) .whatsapp { display: none; }
 .qr-pago p { margin: 0; font-size: .92rem; }
 .qr-pago small { font-size: .8rem; }
 @media (max-width: 520px) { .qr-pago { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; } .qr-pago img { max-width: 220px; } .qr-pago > div { justify-items: center; } }
+
+/* Llegada a la sala (solo el equipo): la butaca de quien ya entró muestra una persona. */
+.butaca.en-sala { text-decoration: none; display: inline-grid; place-items: center; }
+.butaca.en-sala .silueta { width: 66%; height: 66%; }
+.butaca.en-sala.dentro, .l-dentro { background: #b3293f; color: #fff; box-shadow: none; }
+.butaca.en-sala.fuera, .l-fuera { background: #fff; color: #a87a1f; box-shadow: inset 0 0 0 2px #a87a1f; }
+.butaca.en-sala:disabled { cursor: default; }
+.l-dentro, .l-fuera { display: inline-grid !important; place-items: center; }
+.l-dentro .silueta, .l-fuera .silueta { width: 11px; height: 11px; }

@@ -545,3 +545,10 @@ a.cifra:hover { border-color: #cfc5be; transform: translateY(-1px); }
 .adm .estado-barras { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
 .adm .barra-llegada .pista i.vendida { background: #b3293f; }
 @media (max-width: 700px) { .adm .estado-cifras { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .adm .estado-barras { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Llegada a la sala en el plano ---------- */
+.adm .vista-plano { margin: 0 0 10px; }
+.adm .barra-sala { font-size: 14px; color: var(--a-suave); }
+.adm .barra-sala b { color: var(--a-texto); font-variant-numeric: tabular-nums; }
+.adm .sala-en-vivo .plano-caja { border: 0; }
+.adm .hoy-funcion .sala-en-vivo { padding: 0; border: 0; }

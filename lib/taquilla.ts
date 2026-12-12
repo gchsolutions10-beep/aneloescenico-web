@@ -74,8 +74,11 @@ export async function limpiarVencidas(tx: Tx | ReturnType<typeof db> = db()) {
 
 export type EstadoPlano = {
   zonas: { id: number; nombre: string; color: string; precio: number; precioRegular: number }[];
-  /** n: número, b: bloque, f: fila, p: posición, z: zona, e: estado, r: grupo de la reserva (solo para el equipo) */
-  butacas: { n: number; b: string; f: number; p: number; z: number; e: string; r?: string }[];
+  /**
+   * n: número, b: bloque, f: fila, p: posición, z: zona, e: estado. Solo para el equipo:
+   * r: grupo de la reserva; i: llegada a la sala ("d" en la sala, "f" salió y vuelve).
+   */
+  butacas: { n: number; b: string; f: number; p: number; z: number; e: string; r?: string; i?: "d" | "f" }[];
   libres: number;
   total: number;
 };
@@ -86,15 +89,21 @@ export type EstadoPlano = {
  */
 export async function estadoPlano(f: Funcion, vista: "equipo" | "publico" = "equipo"): Promise<EstadoPlano> {
   await limpiarVencidas();
-  const [zs, bs] = await Promise.all([
+  const [zs, bs, ingresos] = await Promise.all([
     db().select().from(zonas).where(eq(zonas.funcionId, f.id)).orderBy(asc(zonas.orden)),
     db().select().from(butacas).where(eq(butacas.funcionId, f.id)).orderBy(asc(butacas.numero)),
+    // Quién ya entró a la sala: solo lo ve el equipo.
+    vista === "equipo"
+      ? db().select({ numero: entradas.numero, fuera: entradas.fueraDesde }).from(entradas).innerJoin(ordenes, eq(entradas.ordenId, ordenes.id))
+        .where(and(eq(entradas.funcionId, f.id), eq(ordenes.estado, "pagada"), sql`${entradas.usadaEl} IS NOT NULL`))
+      : Promise.resolve([]),
   ]);
+  const llegada = new Map(ingresos.map((x) => [x.numero, x.fuera ? ("f" as const) : ("d" as const)]));
   return {
     zonas: zs.map((z) => ({ id: z.id, nombre: z.nombre, color: z.color, precio: precioDe(z, f), precioRegular: Number(z.precioRegular) })),
     butacas: bs.map((b) => vista === "publico"
       ? { n: b.numero, b: b.bloque, f: b.fila, p: b.pos, z: b.zonaId, e: b.estado === "bloqueada" ? "vendida" : b.estado }
-      : { n: b.numero, b: b.bloque, f: b.fila, p: b.pos, z: b.zonaId, e: b.estado, ...(b.reserva ? { r: b.reserva } : {}) }),
+      : { n: b.numero, b: b.bloque, f: b.fila, p: b.pos, z: b.zonaId, e: b.estado, ...(b.reserva ? { r: b.reserva } : {}), ...(b.estado === "vendida" && llegada.has(b.numero) ? { i: llegada.get(b.numero) } : {}) }),
     libres: bs.filter((b) => b.estado === "libre").length,
     total: vista === "publico" ? bs.length : bs.filter((b) => b.estado !== "bloqueada").length,
   };

@@ -147,6 +147,13 @@ export async function mover(codigoCrudo: string, movida: Movida, usuarioId: numb
   return despues.resultado === "ok" ? { ...despues, hecho } : despues;
 }
 
+/** Funciones de hoy (hora de Venezuela) que no son borrador: las que se reciben en la puerta. */
+export async function funcionesDeHoy() {
+  return db().select().from(funciones)
+    .where(and(sql`${funciones.estado} <> 'borrador'`, sql`(${funciones.fechaHora} AT TIME ZONE 'America/Caracas')::date = (now() AT TIME ZONE 'America/Caracas')::date`))
+    .orderBy(asc(funciones.fechaHora));
+}
+
 export type IngresoOtroDia = { codigo: string; numero: number; cuando: string };
 
 /** Entradas de una función que quedaron como "entraron" un día distinto al de la función (por error en la puerta). */

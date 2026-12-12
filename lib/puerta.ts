@@ -36,6 +36,8 @@ export const limpiarCodigo = (c: string) => {
 };
 const dia = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Caracas" }).format(d);
 const cuando = (d: Date | null) => (d ? `${fechaCorta(d)} · ${hora(d)}` : null);
+/** La función es hoy (en hora de Venezuela). Una función sin fecha nunca es "hoy". */
+const esDeHoy = (d: Date | null) => Boolean(d && dia(d) === dia(new Date()));
 
 function estadoDe(e: typeof entradas.$inferSelect, estadoOrden: string): EstadoPuerta {
   if (!VALIDAS.includes(estadoOrden)) return "anulada";
@@ -70,7 +72,7 @@ export async function consultar(codigoCrudo: string): Promise<Consulta> {
     ordenCodigo: f.o.codigo,
     comprador: f.o.compradorNombre,
     estadoOrden: f.o.estado,
-    funcion: { id: f.fn.id, titulo: f.fn.titulo, cuando: cuando(f.fn.fechaHora) ?? "Fecha por anunciar", esHoy: f.fn.fechaHora ? dia(f.fn.fechaHora) === dia(new Date()) : false },
+    funcion: { id: f.fn.id, titulo: f.fn.titulo, cuando: cuando(f.fn.fechaHora) ?? "Fecha por anunciar", esHoy: esDeHoy(f.fn.fechaHora) },
     hermanas: hermanas.map((h) => ficha(h, f.o.estado)),
     historial: historial.map((h) => ({ tipo: h.tipo, cuando: cuando(h.el) ?? "", quien: h.quien ?? "—" })),
     conteo: conteo[0],
@@ -79,10 +81,14 @@ export async function consultar(codigoCrudo: string): Promise<Consulta> {
 
 /** Aplica un movimiento a una entrada. Devuelve un mensaje para la puerta; nunca lanza por estados inválidos. */
 async function moverUna(codigo: string, movida: Movida, usuarioId: number): Promise<{ ok: boolean; mensaje: string }> {
-  const [f] = await db().select({ e: entradas, estadoOrden: ordenes.estado }).from(entradas)
-    .innerJoin(ordenes, eq(entradas.ordenId, ordenes.id)).where(eq(entradas.codigo, codigo));
+  const [f] = await db().select({ e: entradas, estadoOrden: ordenes.estado, fechaFuncion: funciones.fechaHora }).from(entradas)
+    .innerJoin(ordenes, eq(entradas.ordenId, ordenes.id)).innerJoin(funciones, eq(entradas.funcionId, funciones.id)).where(eq(entradas.codigo, codigo));
   if (!f) return { ok: false, mensaje: "La entrada no existe." };
   if (!VALIDAS.includes(f.estadoOrden)) return { ok: false, mensaje: "Esta entrada fue anulada o reembolsada: no puede entrar." };
+  // Solo se entra el día de la función: una entrada de ayer o de mañana no pasa.
+  if (movida === "entrar" && !esDeHoy(f.fechaFuncion)) {
+    return { ok: false, mensaje: `La butaca ${f.e.numero} es para ${cuando(f.fechaFuncion) ?? "otra fecha"}, no para hoy. No puede entrar.` };
+  }
   const id = f.e.id;
   const ahora = new Date();
   let cambio: { id: number }[] = [];
@@ -139,4 +145,30 @@ export async function mover(codigoCrudo: string, movida: Movida, usuarioId: numb
   }
   const despues = await consultar(codigo);
   return despues.resultado === "ok" ? { ...despues, hecho } : despues;
+}
+
+export type IngresoOtroDia = { codigo: string; numero: number; cuando: string };
+
+/** Entradas de una función que quedaron como "entraron" un día distinto al de la función (por error en la puerta). */
+export async function ingresosDeOtroDia(funcionId: number): Promise<IngresoOtroDia[]> {
+  const filas = await db().select({ codigo: entradas.codigo, numero: entradas.numero, usadaEl: entradas.usadaEl }).from(entradas)
+    .innerJoin(ordenes, eq(entradas.ordenId, ordenes.id)).innerJoin(funciones, eq(entradas.funcionId, funciones.id))
+    .where(and(eq(entradas.funcionId, funcionId), inArray(ordenes.estado, VALIDAS), isNotNull(entradas.usadaEl),
+      sql`(${entradas.usadaEl} AT TIME ZONE 'America/Caracas')::date <> (${funciones.fechaHora} AT TIME ZONE 'America/Caracas')::date`))
+    .orderBy(asc(entradas.numero));
+  return filas.map((x) => ({ codigo: x.codigo, numero: x.numero, cuando: cuando(x.usadaEl) ?? "" }));
+}
+
+/** Deja sin usar las entradas que se marcaron otro día, para que esas personas entren el día de su función. */
+export async function deshacerIngresosDeOtroDia(funcionId: number, usuarioId: number): Promise<number[]> {
+  const lista = await ingresosDeOtroDia(funcionId);
+  const hechas: number[] = [];
+  for (const x of lista) {
+    const [m] = await db().update(entradas).set({ usadaEl: null, fueraDesde: null, validadaPor: null })
+      .where(and(eq(entradas.codigo, x.codigo), isNotNull(entradas.usadaEl))).returning({ id: entradas.id });
+    if (!m) continue;
+    await db().insert(movimientosPuerta).values({ entradaId: m.id, tipo: "anulado", usuarioId });
+    hechas.push(x.numero);
+  }
+  return hechas;
 }

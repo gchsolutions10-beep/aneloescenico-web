@@ -191,15 +191,15 @@ function Ficha({ r, ocupado, puedeDeshacer, accion, siguiente }: { r: Extract<Co
   const e = r.entrada;
   const [txt, clase] = ESTADO[e.estado];
   const tono = r.hecho ? (r.hecho.ok ? "ok" : "mal") : e.estado === "anulada" ? "mal" : e.estado === "dentro" ? "aviso" : "ok";
-  const porEntrar = r.hermanas.filter((h) => h.estado === "sin_usar" || h.estado === "fuera").length;
+  const porEntrar = r.funcion.esHoy ? r.hermanas.filter((h) => h.estado === "sin_usar" || h.estado === "fuera").length : 0;
   const adentro = r.hermanas.filter((h) => h.estado === "dentro").length;
-  const selEntrar = r.hermanas.filter((h) => sel.includes(h.codigo) && (h.estado === "sin_usar" || h.estado === "fuera")).map((h) => h.codigo);
+  const selEntrar = r.funcion.esHoy ? r.hermanas.filter((h) => sel.includes(h.codigo) && (h.estado === "sin_usar" || h.estado === "fuera")).map((h) => h.codigo) : [];
   const selSalir = r.hermanas.filter((h) => sel.includes(h.codigo) && h.estado === "dentro").map((h) => h.codigo);
 
   return (
     <div className={`panel puerta-ficha ${tono}`}>
       {r.hecho && <p className={`puerta-hecho ${r.hecho.ok ? "ok" : "mal"}`} role="status"><span className="puerta-icono">{r.hecho.ok ? "✓" : "!"}</span>{r.hecho.mensaje}</p>}
-      {!r.funcion.esHoy && <p className="nota aviso">Ojo: esta entrada es para <b>{r.funcion.cuando}</b>, no para hoy.</p>}
+      {!r.funcion.esHoy && <p className="nota mal" role="alert"><b>No puede entrar hoy.</b> Esta entrada es para la función del <b>{r.funcion.cuando}</b></p>}
       <div className="puerta-datos">
         <div className="puerta-butaca"><small>Butaca</small><b>{e.numero}</b><span>{e.zona}</span></div>
         <div style={{ display: "grid", gap: 6, alignContent: "start" }}>
@@ -211,8 +211,8 @@ function Ficha({ r, ocupado, puedeDeshacer, accion, siguiente }: { r: Extract<Co
       </div>
 
       <div className="puerta-botones">
-        {e.estado === "sin_usar" && <button type="button" className="btn grande verde" disabled={ocupado} onClick={() => accion("entrar")}>Dar entrada</button>}
-        {e.estado === "fuera" && <button type="button" className="btn grande verde" disabled={ocupado} onClick={() => accion("entrar")}>Volver a entrar</button>}
+        {r.funcion.esHoy && e.estado === "sin_usar" && <button type="button" className="btn grande verde" disabled={ocupado} onClick={() => accion("entrar")}>Dar entrada</button>}
+        {r.funcion.esHoy && e.estado === "fuera" && <button type="button" className="btn grande verde" disabled={ocupado} onClick={() => accion("entrar")}>Volver a entrar</button>}
         {e.estado === "dentro" && <button type="button" className="btn grande" disabled={ocupado} onClick={() => accion("salir")}>Registrar salida temporal</button>}
         {e.estado === "anulada" && <p className="nota mal">Esta compra fue anulada o reembolsada. La persona no puede entrar con esta entrada.</p>}
       </div>

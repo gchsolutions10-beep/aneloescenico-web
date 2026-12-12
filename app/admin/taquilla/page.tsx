@@ -9,7 +9,9 @@ import Caja from "@/components/panel/Caja";
 import PestanasCaja from "@/components/panel/PestanasCaja";
 import { db, schema } from "@/db";
 import { cambiarEstadoFuncion } from "@/lib/acciones";
+import { accionDeshacerOtroDia } from "@/lib/acciones-taquilla";
 import { type CierreFuncion, cierrePorFuncion } from "@/lib/cierre";
+import { ingresosDeOtroDia, type IngresoOtroDia } from "@/lib/puerta";
 import { getCupos } from "@/lib/datos";
 import { hoy } from "@/lib/escuela";
 import { esDinero, movimientos, resumir } from "@/lib/reportes";
@@ -37,7 +39,7 @@ async function Taquilla({ searchParams }: Props) {
   const enVenta = vigentes.filter((x) => x.estado === "a_la_venta");
   const borradores = vigentes.filter((x) => x.estado === "borrador");
   const f = enVenta.find((x) => x.id === Number(q.funcion)) ?? enVenta[0];
-  const [plano, [estado]] = f ? await Promise.all([estadoPlano(f), cierrePorFuncion([f.id])]) : [null, []];
+  const [plano, [estado], otroDia] = f ? await Promise.all([estadoPlano(f), cierrePorFuncion([f.id]), ingresosDeOtroDia(f.id)]) : [null, [], []];
 
   // Tu caja de hoy: lo que cobraste tú, en taquilla y confirmando pagos.
   const dia = hoy();
@@ -119,6 +121,8 @@ async function Taquilla({ searchParams }: Props) {
         </div>
       )}
 
+      {q.corregidas && <p className="nota" role="status">{q.corregidas === "0" ? "No había entradas que corregir." : `Listo: las butacas ${q.corregidas.split(",").join(", ")} quedaron sin usar y pueden entrar hoy.`}</p>}
+      {f && otroDia.length > 0 && <AvisoOtroDia funcionId={f.id} lista={otroDia} esAdmin={s.rol !== "vendedor"} />}
       {f && estado && <EstadoFuncion e={estado} enlace={s.rol !== "vendedor" ? `/admin/cierre?f=${f.id}` : null} actualizar={`/admin/taquilla?funcion=${f.id}`} />}
 
       {f && plano && (plano.butacas.length === 0
@@ -160,6 +164,18 @@ async function Taquilla({ searchParams }: Props) {
         </ol>
       </Ayuda>
     </>
+  );
+}
+
+/** Entradas de esta función marcadas como "entraron" otro día: no cuentan y hoy no dejarían entrar a esas personas. */
+function AvisoOtroDia({ funcionId, lista, esAdmin }: { funcionId: number; lista: IngresoOtroDia[]; esAdmin: boolean }) {
+  return (
+    <section className="nota mal" role="alert" style={{ display: "grid", gap: 10 }}>
+      <p><b>{lista.length === 1 ? "1 entrada de esta función se marcó" : `${lista.length} entradas de esta función se marcaron`} como “entraron” otro día</b> (butacas {lista.map((x) => x.numero).join(", ")}; {lista[0].cuando}). Fue un error en la puerta: hoy esas personas aparecerían como ya adentro.</p>
+      {esAdmin
+        ? <form action={accionDeshacerOtroDia}><input type="hidden" name="funcionId" value={funcionId} /><button className="btn">Dejarlas sin usar para que entren hoy</button></form>
+        : <p>Pide a un administrador que lo corrija desde esta misma pantalla.</p>}
+    </section>
   );
 }
 

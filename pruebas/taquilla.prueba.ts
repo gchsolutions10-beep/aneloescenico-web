@@ -1,7 +1,7 @@
 // Pruebas de las reglas de la taquilla contra una base de datos real.
 // Uso: npm run prueba   (requiere DATABASE_URL apuntando a una base de pruebas; borra sus datos de taquilla)
 import assert from "node:assert/strict";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { formasAdornos } from "@/lib/adornos";
 import { cierrePorFuncion, cierrePorMetodo, llegadas } from "@/lib/cierre";
@@ -170,6 +170,8 @@ async function main() {
   assert.equal(await estadoDe(f.id, 110), "libre");
   paso("reservas: el público las ve vendidas; solo un administrador las vende o regala; se liberan");
 
+  // Puerta: solo se entra el día de la función. La función de prueba pasa a ser hoy (empieza ahora).
+  await db().update(funciones).set({ fechaHora: new Date() }).where(eq(funciones.id, f.id));
   // Puerta: entrada, salida temporal, regreso, grupo y dos puertas a la vez
   const codG = await t.venderEnTaquilla({ funcionId: f.id, numeros: [101, 102, 103], nombre: "Familia", telefono: "", metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: true, tasa: 900 });
   const grupo = await db().select().from(entradas).where(eq(entradas.ordenId, (await orden(codG)).id));
@@ -214,6 +216,26 @@ async function main() {
   const sale = await puerta.mover(porNumero(120), "salir", admin, false, [porNumero(121), porNumero(124)]);
   assert.ok(sale.resultado === "ok" && sale.hermanas.filter((h) => h.estado === "fuera").map((h) => h.numero).join() === "121,124");
   paso("puerta: de una compra de 5 entran solo las elegidas y las demás después; códigos ajenos se ignoran");
+
+  // Una entrada de otro día no entra; los ingresos marcados otro día se corrigen
+  const [fm] = await db().insert(funciones).values({ slug: "prueba-manana-" + Date.now(), titulo: "Función de mañana", estado: "a_la_venta", fechaHora: new Date(Date.now() + 2 * 86400_000) }).returning();
+  await t.crearPlano(fm.id, sala.id);
+  const codM = await t.venderEnTaquilla({ funcionId: fm.id, numeros: [40, 41, 42], nombre: "Se equivocaron de día", telefono: "", metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: true, tasa: 900 });
+  const manana = await db().select().from(entradas).where(eq(entradas.ordenId, (await orden(codM)).id)).orderBy(entradas.numero);
+  const intento = await puerta.mover(manana[0].codigo, "entrar", admin);
+  assert.ok(intento.resultado === "ok" && intento.hecho?.ok === false && /no para hoy/.test(intento.hecho.mensaje) && intento.entrada.estado === "sin_usar", "una entrada de otro día no entra");
+  const grupoManana = await puerta.mover(manana[0].codigo, "entrar", admin, true);
+  assert.ok(grupoManana.resultado === "ok" && grupoManana.hermanas.every((h) => h.estado === "sin_usar"), "tampoco en grupo");
+  // Simula el error de ayer: dos quedaron marcadas como adentro un día distinto al de su función
+  await db().update(entradas).set({ usadaEl: new Date(Date.now() - 86400_000) }).where(inArray(entradas.id, [manana[0].id, manana[1].id]));
+  assert.deepEqual((await puerta.ingresosDeOtroDia(fm.id)).map((x) => x.numero), [40, 41]);
+  assert.deepEqual(await puerta.deshacerIngresosDeOtroDia(fm.id, admin), [40, 41]);
+  assert.equal((await puerta.ingresosDeOtroDia(fm.id)).length, 0);
+  const tras = await puerta.consultar(manana[0].codigo);
+  assert.ok(tras.resultado === "ok" && tras.hermanas.every((h) => h.estado === "sin_usar") && tras.historial[0].tipo === "anulado");
+  assert.equal((await puerta.ingresosDeOtroDia(f.id)).length, 0, "los ingresos del día correcto no se tocan");
+  await t.eliminarFuncion(fm.id);
+  paso("puerta: una entrada de otro día no entra, y los ingresos marcados otro día se dejan sin usar");
 
   // Cierre por funciones: cuadra con la base y no cuenta los bonos como dinero
   const [cf] = await cierrePorFuncion([f.id]);

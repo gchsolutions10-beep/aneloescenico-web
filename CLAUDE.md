@@ -12,7 +12,7 @@ Sitio, taquilla y gestión de **A-Nelo | Escuela de Teatro** (Acarigua, Venezuel
 
 - Cierre de venta: `yaPaso` = inicio + `HORAS_CIERRE` (3 h). Bloquea apartar, vender y reportar pagos; `finalizarPasadas` las marca finalizadas (cron diario, Taquilla y Funciones del panel); `getFunciones` las saca de "próximas" por hora.
 - `lib/taquilla.ts`: butacas, apartado de 15 min, pagos, bonos (`saldoBono` no descuenta), reservas (estado `bloqueada` + `butacas.reserva`), venta en sala. `estadoPlano(f, "publico")` muestra las reservadas como vendidas.
-- `lib/puerta.ts`: validación QR, salida temporal y regreso (`movimientos_puerta`). El QR apunta a `/admin/validar?c=CODIGO`.
+- `lib/puerta.ts`: solo se da entrada el día de la función (hora de Venezuela); `ingresosDeOtroDia` / `deshacerIngresosDeOtroDia` corrigen ingresos marcados otro día (aviso en la Taquilla). Validación QR, salida temporal y regreso (`movimientos_puerta`). El QR apunta a `/admin/validar?c=CODIGO`.
 - `lib/diseno-entrada.ts` + `lib/adornos.ts` + `components/TarjetaEntrada.tsx`: una sola geometría (300 × 500) para la entrada web y el PDF (`app/api/entradas/[codigo]`). QR siempre oscuro sobre claro (contraste ≥ 4.5), ningún adorno encima.
 - `components/MisCompras.tsx`: compras guardadas en el teléfono del comprador (localStorage, solo el código) y página `/mis-entradas`; estados por `app/api/mis-compras`. Con sesión del equipo, abrir `/orden/…` no guarda la compra (y la quita si estaba).
 - Envío de entradas: botón de WhatsApp al confirmar en `/admin/pagos` (`mensajeEntradas` en `lib/util.ts`); "Todas las compras" en esa página tiene búsqueda, filtros y páginas, sin tope (listas con tope ocultan compras viejas). Correo opcional con Resend, configurado en el panel; sin dominio propio no se usa.

@@ -9,7 +9,7 @@ import type { Estado } from "./acciones";
 import { COBROS_INICIAL, getConfig, type Cobros } from "./datos";
 import { limpiarArchivos } from "./archivos";
 import { DISENO_INICIAL, normalizar, problemaQr } from "./diseno-entrada";
-import { consultar, mover, type Consulta, type Movida } from "./puerta";
+import { consultar, deshacerIngresosDeOtroDia, mover, type Consulta, type Movida } from "./puerta";
 import { exigirAdmin, exigirEquipo, exigirMaster } from "./sesion";
 import * as t from "./taquilla";
 import { actualizarTasa, getTasa } from "./tasa";
@@ -148,6 +148,14 @@ export async function moverEntrada(codigo: string, movida: Movida, todas: boolea
   if (movida === "deshacer" && s.rol === "vendedor") throw new Error("Solo un administrador puede deshacer un ingreso.");
   const lista = Array.isArray(elegidas) ? elegidas.filter((x) => typeof x === "string").slice(0, 60) : undefined;
   return mover(String(codigo ?? ""), movida, s.id, Boolean(todas), lista);
+}
+
+/** Deja sin usar las entradas de una función que se marcaron como "entraron" otro día. */
+export async function accionDeshacerOtroDia(f: FormData) {
+  const s = await exigirAdmin();
+  const id = entero(f, "funcionId");
+  const hechas = await deshacerIngresosDeOtroDia(id, s.id);
+  redirect(`/admin/taquilla?funcion=${id}&corregidas=${hechas.join(",") || "0"}`);
 }
 
 // ---------- Administración de funciones ----------

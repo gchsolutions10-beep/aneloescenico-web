@@ -46,7 +46,7 @@ async function Pagos({ searchParams }: Props) {
   const pagina = Math.max(1, Number(q.p) || 1);
   const [abiertas, cerradas, [{ total }], listaFunciones, [recienFila]] = await Promise.all([
     unir().where(inArray(ordenes.estado, ABIERTAS)).orderBy(asc(ordenes.id)),
-    unir().where(and(...filtros)).orderBy(desc(ordenes.id)).limit(POR_PAGINA).offset((pagina - 1) * POR_PAGINA),
+    unir().where(and(...filtros)).orderBy(desc(ordenes.creadoEl), desc(ordenes.id)).limit(POR_PAGINA).offset((pagina - 1) * POR_PAGINA),
     db().select({ total: count() }).from(ordenes).where(and(...filtros)),
     db().select({ id: funciones.id, titulo: funciones.titulo, fechaHora: funciones.fechaHora }).from(funciones).orderBy(desc(funciones.fechaHora)),
     q.enviar ? unir().where(and(eq(ordenes.codigo, q.enviar), eq(ordenes.estado, "pagada"))) : Promise.resolve([]),

@@ -12,6 +12,7 @@ import SubirImagen from "@/components/SubirImagen";
 import { db, schema } from "@/db";
 import { CopiarLista, GenerarCupones } from "@/components/panel/Cupones";
 import MapaSorteo from "@/components/panel/MapaSorteo";
+import Actualizar from "@/components/panel/Actualizar";
 import { accionCupon, accionEmitirCupones, accionRuleta, accionNombrarCupones, accionSorteo, accionReservar, accionBorrarActor, accionCrearPlano, accionGuardarActor, accionGuardarVenta, accionSoloCupon } from "@/lib/acciones-taquilla";
 import { urlBase } from "@/lib/correo";
 import { cuponesDe, revisarRuleta, verCupon } from "@/lib/cupones";
@@ -327,13 +328,14 @@ async function TabCupones({ f, plano, q }: { f: FuncionFila; plano: Awaited<Retu
             </div>
             <details className="cambios-mano" open={q.ver === "1" || undefined}>
               <summary>Giros de la ruleta ({giros.length}) y cómo va la sala</summary>
+              <Actualizar />
+              <MapaSorteo plano={plano} grupos={activos.filter((c) => c.butacas?.length).map((c) => ({ codigo: verCupon(c.codigo), cantidad: c.cantidad, butacas: c.butacas!, para: c.etiqueta, usado: c.nombres.join(", ") }))} />
               {giros.length === 0 ? <p className="tenue" style={{ margin: 0 }}>Nadie ha girado todavía.</p> : (
                 <div className="tabla"><table>
                   <thead><tr><th>Hora</th><th>Cupón</th><th>Familia</th><th>Butacas</th></tr></thead>
                   <tbody>{giros.map((g, i) => <tr key={i}><td>{hora(g.el)}</td><td><b>{verCupon(g.cupon)}</b>{g.para ? <small className="tenue" style={{ display: "block" }}>{g.para}</small> : null}</td><td>{g.nombre}</td><td>{g.detalle.map((d) => d.numero).sort((a, b) => a - b).join(", ")}</td></tr>)}</tbody>
                 </table></div>
               )}
-              <MapaSorteo plano={plano} grupos={activos.filter((c) => c.butacas?.length).map((c) => ({ codigo: verCupon(c.codigo), cantidad: c.cantidad, butacas: c.butacas!, para: c.etiqueta, usado: c.nombres.join(", ") }))} />
             </details>
             {cambiarAMano}
           </>}

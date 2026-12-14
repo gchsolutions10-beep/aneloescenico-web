@@ -435,6 +435,9 @@ async function main() {
       const l = cup.leerLista("Nombre\tCantidad\nAna Pérez\t4\n\nLuis Gómez;6\nRosa Díaz, 5 entradas\nCupón de 4\tPedro Ruiz\nSin número");
       assert.deepEqual(l.filas, [{ nombre: "Ana Pérez", cantidad: 4 }, { nombre: "Luis Gómez", cantidad: 6 }, { nombre: "Rosa Díaz", cantidad: 5 }, { nombre: "Pedro Ruiz", cantidad: 4 }]);
       assert.equal(l.errores.length, 1);
+      const lc = cup.leerLista("Mauricio Chavez, 4\nGustavo Mendez, 6\nSantiago Pérez   6\nAna María Díaz - 5\n4 Luis Gómez\nRosa | 5");
+      assert.deepEqual(lc.filas.map((x) => [x.nombre, x.cantidad]), [["Mauricio Chavez", 4], ["Gustavo Mendez", 6], ["Santiago Pérez", 6], ["Ana María Díaz", 5], ["Luis Gómez", 4], ["Rosa", 5]], "coma, espacios, guion o barra");
+      assert.equal(lc.errores.length, 0);
       const lista44 = [...Array.from({ length: 39 }, (_, k) => ({ nombre: `Estudiante ${k + 1}`, cantidad: 4 })), ...[1, 2, 3].map((k) => ({ nombre: `Grande ${k}`, cantidad: 6 })), ...[1, 2].map((k) => ({ nombre: `Mediano ${k}`, cantidad: 5 }))];
       await falla(cup.nombrarCupones(fs.id, [...lista44, { nombre: "Uno más", cantidad: 6 }]), /4 personas con 6 entradas y solo 3/);
       assert.equal(await cup.nombrarCupones(fs.id, lista44), 44);

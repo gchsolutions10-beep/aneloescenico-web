@@ -318,7 +318,12 @@ export function leerLista(texto: string): { filas: FilaLista[]; errores: string[
   const filas: FilaLista[] = [], errores: string[] = [];
   texto.split(/\r?\n/).forEach((linea, i) => {
     if (!linea.trim()) return;
-    const celdas = linea.split(/\t|;|,(?=\s*\d+\s*$)|,(?=[^,]*$)/).map((c) => c.trim()).filter(Boolean);
+    let celdas = linea.split(/\t|;|\||,(?=\s*\d+\s*$)|,(?=[^,]*$)/).map((c) => c.trim()).filter(Boolean);
+    // Sin separador: «Ana Pérez 4», «Ana Pérez - 4» o «4 Ana Pérez».
+    if (celdas.length === 1) {
+      const m = /^(.*?\S)\s*[-–:]?\s+(\d{1,2}(?:\s*entradas?)?)$/i.exec(celdas[0]) ?? /^(\d{1,2})\s*[-–:]?\s+(.*\S)$/.exec(celdas[0]);
+      if (m) celdas = [m[1], m[2]];
+    }
     // La cantidad: «4», «4 entradas» o «Cupón de 4».
     const cant = /^(?:cup[oó]n\s+de\s+)?(\d{1,2})(?:\s*entradas?)?$/i;
     const num = celdas.findIndex((c) => cant.test(c));

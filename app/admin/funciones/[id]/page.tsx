@@ -336,11 +336,11 @@ async function TabCupones({ f, plano, q }: { f: FuncionFila; plano: Awaited<Retu
                 <form action={accionNombrarCupones} className="formulario-cajon">
                   <input type="hidden" name="id" value={f.id} />
                   <ol className="tenue" style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, display: "grid", gap: 4 }}>
-                    <li>En Excel, selecciona las dos columnas: <b>nombre del estudiante</b> y <b>cantidad de entradas</b> (4, 5 o 6). Con o sin la fila de títulos.</li>
-                    <li>Cópialas (Ctrl+C) y pégalas aquí abajo (Ctrl+V).</li>
+                    <li><b>Desde Excel:</b> selecciona las dos columnas (<b>nombre del estudiante</b> y <b>cantidad de entradas</b>), cópialas (Ctrl+C) y pégalas aquí abajo (Ctrl+V). Con o sin la fila de títulos.</li>
+                    <li><b>O escríbela a mano:</b> una persona por línea, el nombre, una coma y la cantidad. Ejemplo: <code>Mauricio Chávez, 4</code></li>
                     <li>Pulsa <b>Asignar nombres al azar</b>.</li>
                   </ol>
-                  <div className="campo"><label htmlFor="lista">Lista</label><textarea id="lista" name="lista" rows={12} required placeholder={"Valentina Rodríguez\t4\nSantiago Pérez\t6\nCamila Torres\t5"} style={{ fontFamily: "ui-monospace, monospace", fontSize: 13 }} /></div>
+                  <div className="campo"><label htmlFor="lista">Lista</label><textarea id="lista" name="lista" rows={12} required placeholder={"Mauricio Chávez, 4\nGustavo Méndez, 6\nCamila Torres, 5"} style={{ fontFamily: "ui-monospace, monospace", fontSize: 13 }} /></div>
                   <label className="casilla"><input type="checkbox" name="soloSinNombre" /> <span>Solo en cupones que todavía no tienen nombre<small style={{ display: "block", fontWeight: 400, color: "var(--a-tenue)" }}>Si no lo marcas, se reemplaza la nota que tengan (por ejemplo «Familias de Estudiantes»). Los cupones ya usados nunca se tocan.</small></span></label>
                   <div className="cajon-pie"><button className="btn">Asignar nombres al azar</button></div>
                 </form>

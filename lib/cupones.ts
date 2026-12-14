@@ -85,7 +85,8 @@ type Libre = { numero: number; bloque: string; fila: number; pos: number };
 
 /**
  * Reparte grupos (ya en orden al azar) en butacas que queden juntas en el plano:
- * 1. Cada grupo va entero a un solo lado de la sala (nunca cruza el pasillo).
+ * 1. Cada grupo va entero a un solo lado de la sala (nunca cruza el pasillo); los grupos más
+ *    grandes, al lado del medio, y los de la cantidad más chica, a los laterales y donde sobre.
  * 2. Dentro de cada lado se recorre en zigzag (una fila de izquierda a derecha, la siguiente
  *    de derecha a izquierda): si un grupo no cabe en el resto de una fila, sigue justo debajo.
  */
@@ -98,17 +99,22 @@ export function repartirJuntos(libres: Libre[], grupos: { id: number; n: number 
       return (k % 2 ? fila.reverse() : fila).map((b) => b.numero);
     })];
   }));
-  // Qué grupos van a cada lado: se prueban mezclas hasta que todos quepan enteros.
+  // Qué grupos van a cada lado. Los grupos grandes (más que el más chico) van primero al lado
+  // del medio; los chicos se reparten al azar en los demás espacios. Se prueban mezclas hasta que
+  // todos quepan enteros; si no se logra, se relaja la preferencia del medio.
+  const medio = (l: string) => Math.abs(lados.indexOf(l) - (lados.length - 1) / 2);
+  const menor = Math.min(...grupos.map((g) => g.n));
   let lado: Map<number, string> | null = null;
-  for (let intento = 0; intento < 3000 && !lado; intento++) {
+  for (let intento = 0; intento < 4000 && !lado; intento++) {
+    const alMedio = intento < 2000;
     const cupo = new Map(lados.map((l) => [l, recorrido.get(l)!.length]));
     const prueba = new Map<number, string>();
-    const orden = intento === 0 ? [...grupos].sort((a, b) => b.n - a.n) : barajar(grupos);
-    for (const g of orden) {
-      const opciones = barajar(lados.filter((l) => cupo.get(l)! >= g.n));
-      if (opciones.length === 0) break;
-      // Primero el lado donde el grupo encaja más justo, para no dejar huecos sueltos.
-      const l = intento === 0 ? opciones.sort((a, b) => cupo.get(a)! - cupo.get(b)!)[0] : opciones[0];
+    const grandes = barajar(grupos.filter((g) => g.n > menor)).sort((a, b) => b.n - a.n);
+    const chicos = barajar(grupos.filter((g) => g.n <= menor));
+    for (const g of [...grandes, ...chicos]) {
+      const caben = lados.filter((l) => cupo.get(l)! >= g.n);
+      if (caben.length === 0) break;
+      const l = alMedio && g.n > menor ? caben.sort((a, b) => medio(a) - medio(b))[0] : barajar(caben)[0];
       prueba.set(g.id, l); cupo.set(l, cupo.get(l)! - g.n);
     }
     if (prueba.size === grupos.length) lado = prueba;

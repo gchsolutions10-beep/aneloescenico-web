@@ -11,6 +11,7 @@ import PlanoButacas from "@/components/PlanoButacas";
 import SubirImagen from "@/components/SubirImagen";
 import { db, schema } from "@/db";
 import { CopiarLista, GenerarCupones } from "@/components/panel/Cupones";
+import MapaSorteo from "@/components/panel/MapaSorteo";
 import { accionCupon, accionSorteo, accionReservar, accionBorrarActor, accionCrearPlano, accionGuardarActor, accionGuardarVenta, accionSoloCupon } from "@/lib/acciones-taquilla";
 import { urlBase } from "@/lib/correo";
 import { cuponesDe, verCupon } from "@/lib/cupones";
@@ -181,7 +182,7 @@ async function Detalle({ params, searchParams }: Props) {
         </>
       ))}
 
-      {tab === "cupones" && <TabCupones f={f} sala={plano.total} q={q} />}
+      {tab === "cupones" && <TabCupones f={f} plano={plano} q={q} />}
 
       {tab === "entrada" && (
         <DisenoEntradaForm key={q.ok ?? "diseno"} funcionId={f.id} inicial={normalizar(f.disenoEntrada)} titulo={f.titulo} lugar={f.lugar}
@@ -218,7 +219,8 @@ async function Detalle({ params, searchParams }: Props) {
 
 type FuncionFila = typeof schema.funciones.$inferSelect;
 
-async function TabCupones({ f, sala, q }: { f: FuncionFila; sala: number; q: Record<string, string> }) {
+async function TabCupones({ f, plano, q }: { f: FuncionFila; plano: Awaited<ReturnType<typeof estadoPlano>>; q: Record<string, string> }) {
+  const sala = plano.total;
   const lista = await cuponesDe(f.id);
   const activos = lista.filter((c) => !c.anuladoEl);
   const repartidas = activos.reduce((s, c) => s + c.cantidad, 0);
@@ -272,7 +274,7 @@ async function TabCupones({ f, sala, q }: { f: FuncionFila; sala: number; q: Rec
           <div className="cab">
             <div>
               <h2>Butacas al azar (opcional)</h2>
-              <p className="tenue" style={{ fontSize: 13, marginTop: 3, maxWidth: "72ch" }}>Si prefieres que no importe quién entra primero, sortea las butacas: cada cupón recibe al azar un grupo de butacas seguidas, para que la familia quede junta. La familia ya no elige: escribe su nombre y recibe sus butacas. Hazlo <b>antes</b> de repartir los cupones, así la tarjeta y el WhatsApp ya dicen sus butacas. Si no sorteas, cada familia elige en el plano.</p>
+              <p className="tenue" style={{ fontSize: 13, marginTop: 3, maxWidth: "72ch" }}>Si prefieres que no importe quién entra primero, sortea las butacas: cada cupón recibe al azar un grupo de butacas juntas (los cupones más grandes, en el centro), para que la familia no quede separada. La familia ya no elige: escribe su nombre y recibe sus butacas. Hazlo <b>antes</b> de repartir los cupones, así la tarjeta y el WhatsApp ya dicen sus butacas. Si no sorteas, cada familia elige en el plano.</p>
             </div>
             <form action={accionSorteo} className="acciones">
               <input type="hidden" name="id" value={f.id} />
@@ -283,6 +285,10 @@ async function TabCupones({ f, sala, q }: { f: FuncionFila; sala: number; q: Rec
           </div>
           {sorteados > 0 && <>
             <p className="tenue" style={{ margin: 0, fontSize: 13 }}>{sorteados} {sorteados === 1 ? "cupón tiene" : "cupones tienen"} butacas sorteadas. En el plano (Vender entradas o Butacas) se ven reservadas con el código del cupón: toca una para ver de cuál es. Repetir o deshacer no toca los cupones que una familia ya usó.</p>
+            <details className="cambios-mano" open={q.ver === "1" || undefined}>
+              <summary>Ver cómo quedó el sorteo en la sala</summary>
+              <MapaSorteo plano={plano} grupos={activos.filter((c) => c.butacas?.length).map((c) => ({ codigo: verCupon(c.codigo), cantidad: c.cantidad, butacas: c.butacas!, para: c.etiqueta, usado: c.nombres.join(", ") }))} />
+            </details>
             <details className="cambios-mano">
               <summary>Cambiar a mano (casos especiales)</summary>
               <form action={accionSorteo} className="fila" style={{ alignItems: "end" }}>

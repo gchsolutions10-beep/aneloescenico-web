@@ -401,6 +401,10 @@ async function main() {
     assert.equal((await cup.sortearButacas(fs.id)).butacas, 184);
     const geo = new Map((await db().select().from(butacas).where(eq(butacas.funcionId, fs.id))).map((b) => [b.numero, b]));
     assert.ok([...geo.values()].every((b) => b.estado === "bloqueada"), "la sala completa queda repartida");
+    const centrales = new Set([...geo.values()].filter((b) => b.bloque === "Lado central").map((b) => b.numero));
+    for (const c of await db().select().from(schema.cupones).where(eq(schema.cupones.funcionId, fs.id))) {
+      if (c.cantidad > 4) assert.ok(c.butacas!.every((n) => centrales.has(n)), `el cupón de ${c.cantidad} va al centro`);
+    }
     for (const c of await db().select().from(schema.cupones).where(eq(schema.cupones.funcionId, fs.id))) {
       const bs = c.butacas!.map((n) => geo.get(n)!);
       assert.equal(new Set(bs.map((b) => b.bloque)).size, 1, `cupón de ${c.cantidad}: sin cruzar el pasillo`);

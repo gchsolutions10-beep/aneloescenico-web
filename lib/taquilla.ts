@@ -612,3 +612,28 @@ export async function eliminarFuncion(funcionId: number): Promise<string[]> {
     return [f.aficheUrl, typeof fondo === "string" ? fondo : null, ...capturas.map((c) => c.url), ...fotos.map((x) => x.url)].filter((u): u is string => Boolean(u));
   });
 }
+
+// ---------- Ficha de una butaca (solo el equipo) ----------
+
+export type InfoButaca = {
+  numero: number; zona: string; estado: string; reserva: string | null;
+  orden: { codigo: string; nombre: string; telefono: string; canal: string; estado: string; total: number; venceEl: string | null; butacas: number[] } | null;
+  entrada: { codigo: string; entro: string | null; fuera: boolean } | null;
+};
+
+/** Quién tiene una butaca: comprador, teléfono, estado de la compra y si ya entró a la sala. */
+export async function infoButaca(funcionId: number, numero: number): Promise<InfoButaca | null> {
+  await limpiarVencidas();
+  const [b] = await db().select({ b: butacas, zona: zonas.nombre, o: ordenes }).from(butacas).innerJoin(zonas, eq(butacas.zonaId, zonas.id))
+    .leftJoin(ordenes, eq(butacas.ordenId, ordenes.id)).where(and(eq(butacas.funcionId, funcionId), eq(butacas.numero, numero)));
+  if (!b) return null;
+  const [e] = b.o ? await db().select().from(entradas).where(and(eq(entradas.ordenId, b.o.id), eq(entradas.numero, numero), isNull(entradas.anuladaEl))) : [];
+  return {
+    numero, zona: b.zona, estado: b.b.estado, reserva: b.b.reserva,
+    orden: b.o ? {
+      codigo: b.o.codigo, nombre: b.o.compradorNombre, telefono: b.o.telefono, canal: b.o.canal, estado: b.o.estado, total: Number(b.o.totalUsd),
+      venceEl: (b.b.apartadaHasta ?? b.o.venceEl)?.toISOString() ?? null, butacas: b.o.detalle.map((d) => d.numero),
+    } : null,
+    entrada: e ? { codigo: e.codigo, entro: e.usadaEl?.toISOString() ?? null, fuera: Boolean(e.fueraDesde) } : null,
+  };
+}

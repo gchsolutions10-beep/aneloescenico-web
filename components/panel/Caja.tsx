@@ -95,7 +95,6 @@ export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReser
   const [modo, setModo] = useState<"cobrar" | "apartar">("cobrar");
   const [metodo, setMetodo] = useState("efectivo");
   // "venta": el plano para elegir butacas; "llegada": quién ya entró a la sala.
-  const [vista, setVista] = useState<"venta" | "llegada">("venta");
   const [moneda, setMoneda] = useState<"usd" | "bs">("usd");
   const [recibido, setRecibido] = useState("");
   const [conBono, setConBono] = useState(false);
@@ -131,14 +130,9 @@ export default function Caja({ funcion, inicial, tasa, puedeCortesia, puedeReser
       {apartado && <input type="hidden" name="apartado" value={apartado.codigo} />}
 
       <section className="panel caja-plano">
-        <div className="pestanas vista-plano" role="tablist" aria-label="Qué muestra el plano">
-          <button type="button" role="tab" aria-selected={vista === "venta"} onClick={() => setVista("venta")}>Para vender</button>
-          <button type="button" role="tab" aria-selected={vista === "llegada"} onClick={() => setVista("llegada")}>Llegada a la sala</button>
-        </div>
         <div className="plano-caja">
-          {vista === "venta"
-            ? <MapaButacas plano={plano} vigentes={vigentes} tocar={tocar} tocables={tocables} />
-            : <MapaButacas plano={plano} vigentes={[]} tocar={() => {}} modo="llegada" barra={<BarraSala plano={plano} />} />}
+          <MapaButacas plano={plano} vigentes={vigentes} tocar={tocar} tocables={tocables} funcionId={funcion.id}
+            barra={<span className="barra-sala"><b>{plano.libres}</b> libres · <BarraSala plano={plano} /></span>} />
         </div>
       </section>
 

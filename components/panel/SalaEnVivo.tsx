@@ -27,9 +27,9 @@ export default function SalaEnVivo({ funcionId, inicial, titulo }: { funcionId: 
     <section className="panel sala-en-vivo">
       <div className="cab">
         <h2>{titulo ?? "La sala en vivo"}</h2>
-        <span className="tenue" style={{ fontSize: 13 }}>Se actualiza sola · cada persona es alguien que ya entró</span>
+        <span className="tenue" style={{ fontSize: 13 }}>Se actualiza sola · cada persona es alguien que ya entró · toca una butaca para ver de quién es</span>
       </div>
-      <div className="plano-caja"><MapaButacas plano={plano} vigentes={[]} tocar={() => {}} modo="llegada" barra={<BarraSala plano={plano} />} /></div>
+      <div className="plano-caja"><MapaButacas plano={plano} vigentes={[]} tocables={[]} tocar={() => {}} funcionId={funcionId} barra={<BarraSala plano={plano} />} /></div>
     </section>
   );
 }

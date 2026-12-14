@@ -466,3 +466,9 @@ export async function accionSoloCupon(f: FormData) {
   updateTag("cupos"); updateTag("funciones");
   redirect(`/admin/funciones/${id}?tab=cupones&ok=${Date.now()}`);
 }
+
+/** Ficha de una butaca al tocarla en cualquier plano del panel. */
+export async function accionInfoButaca(funcionId: number, numero: number): Promise<t.InfoButaca | null> {
+  await exigirEquipo();
+  return t.infoButaca(Number(funcionId), Number(numero));
+}

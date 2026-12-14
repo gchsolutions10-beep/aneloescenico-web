@@ -383,13 +383,26 @@ details[open] summary { margin-bottom: 8px; }
         <li><b>Salida:</b> para el intermedio. Registra que la persona salió; al volver, la misma entrada la deja pasar otra vez.</li>
       </ul>
     </li>
-    <li><b>Ver la sala:</b> debajo del escáner aparece el plano de la función de hoy. Cada butaca de alguien que ya entró muestra una <b>persona</b> (vino: en la sala; borde dorado: salió y vuelve), y arriba dice cuántos están en la sala y cuántos faltan. También en la Taquilla, con el selector <b>Llegada a la sala</b> sobre el plano.</li>
+    <li><b>Ver la sala:</b> debajo del escáner aparece el plano de la función de hoy. Cada butaca de alguien que ya entró muestra una <b>persona</b> (vino: en la sala; borde dorado: salió y vuelve), y arriba dice cuántos están en la sala y cuántos faltan. <b>Toca cualquier butaca ocupada</b> para ver su número, de quién es, su teléfono, las demás butacas de su compra y a qué hora entró.</li>
     <li><b>Solo entran las entradas de la función de hoy.</b> Una entrada de ayer o de mañana sale en rojo y no deja pasar. Si por error se dio entrada otro día, la Taquilla lo avisa en <b>Estado de la función</b> y un administrador las deja sin usar con un botón.</li>
     <li><b>Verde con pitido agudo:</b> adelante. <b>Rojo con pitido grave:</b> no puede pasar (ya está adentro, la compra fue anulada o el código no existe).</li>
     <li>Si una familia trae varias entradas de la misma compra, <span class="boton">Dar entrada a las 3</span> las pasa todas de una vez.</li>
   </ol>
   <figure><img src="{{img 14b-puerta}}" alt="Validador de entradas con la cámara y la ficha de la butaca"><figcaption>La puerta: la butaca, quién la compró y qué se puede hacer. Abajo, cuántas personas hay en la sala.</figcaption></figure>
   <p>Si un QR no se lee, escribe el código de letras que aparece debajo del QR. También sigue sirviendo abrir el QR con la cámara normal del teléfono: el enlace lleva a esta misma pantalla. Cada entrada deja pasar a una sola persona; si alguien entró por error, un administrador puede usar <b>Deshacer ingreso</b>.</p>
+
+  <div class="nota info"><b>El plano es el mismo en todo el panel</b><p>En Vender entradas, Validar entradas, Cierre y la ficha de la función el plano usa los mismos colores: <b>color de la zona</b> = libre; <b>rayas moradas</b> = apartada o con pago por confirmar; <b>rayas doradas</b> = reservada; <b>contorno</b> = vendida, por llegar; <b>persona vino</b> = en la sala; <b>persona con borde dorado</b> = salió y vuelve. En cualquiera de ellos, al tocar una butaca ocupada se abre su ficha. El público del sitio solo ve dos cosas: <b>disponible</b> y <b>vendida</b>.</p></div>
+
+  <h3>Función gratis con cupones</h3>
+  <p>Para una función gratis (por ejemplo, para las familias de los estudiantes), las entradas se reparten con <b>cupones</b>: un código que vale por cierta cantidad de entradas. Nadie necesita estar inscrito ni tener cuenta.</p>
+  <ol class="pasos">
+    <li>Crea la función como siempre y en el paso 2 marca <b>Función gratis con cupones</b>. Todas las butacas quedan iguales y sin precio, y nadie puede comprar en la web. (Una función ya creada se convierte en <b>Cupones › Convertir en función gratis con cupones</b>.)</li>
+    <li>En la pestaña <b>Cupones</b> pulsa <span class="boton">Crear cupones</span> y escribe los lotes, por ejemplo <b>39 cupones de 4 entradas</b>, <b>3 de 6</b> y <b>2 de 5</b>. La pantalla suma las entradas y avisa si pasan de las butacas de la sala.</li>
+    <li>Si quieres, escribe en cada cupón para quién es (el nombre del estudiante) y pulsa Guardar.</li>
+    <li>Repártelos: <span class="boton">Hoja para imprimir</span> da tarjetas con el código y su QR, ocho por hoja, para recortar y entregar en clase. O usa el botón <b>WhatsApp</b> de cada cupón, o <b>Copiar la lista completa</b>.</li>
+    <li>La familia escanea el QR (o entra a <b>/cupon</b> y escribe el código), elige sus butacas, escribe su <b>nombre y apellido (obligatorio)</b> y recibe sus entradas con QR al instante, guardadas en <b>Mis entradas</b> de su teléfono. Si elige menos butacas de las que vale el cupón, puede volver después por las que faltan.</li>
+  </ol>
+  <p>En la pestaña Cupones ves cuántas entradas lleva cada cupón y quién lo usó. Si uno se pierde, pulsa <b>Anular</b> (las entradas ya elegidas siguen válidas) y crea otro. En la puerta se validan como cualquier entrada, y en el cierre cuentan como invitaciones ($0).</p>
 
   <h3>Anular entradas vendidas</h3>
   <p>Si una entrada ya no corresponde (por ejemplo, la persona entró otro día o se le dio otro puesto), un administrador la anula en <span class="ruta">Taquilla › Pagos de entradas › Todas las compras</span> con <span class="boton sec">Anular…</span>, o desde la ficha de la entrada en <b>Validar entradas</b>. Eliges qué entradas de la compra, si hay <b>devolución</b> o no, y el motivo. La butaca vuelve a la venta y ese QR deja de servir. <b>Sin devolución</b> el dinero sigue contando como cobrado; <b>con devolución</b> se resta del dinero recibido en el cierre.</p>

@@ -608,3 +608,16 @@ a.cifra:hover { border-color: #cfc5be; transform: translateY(-1px); }
   .adm .hoja-cupones { grid-template-columns: 1fr 1fr; }
   .adm .tarjeta-cupon { height: 63mm; box-sizing: border-box; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* ---------- Ficha de una butaca (todos los planos del panel) ---------- */
+.adm .leyenda-pista { margin: 0; padding: 0 14px 12px; text-align: center; font-size: 12.5px; color: var(--a-suave); }
+.adm .butaca.con-ficha { outline: 3px solid #1d1517; outline-offset: 2px; }
+.adm .ficha-butaca { position: fixed; z-index: 60; right: 20px; bottom: 20px; width: min(340px, calc(100vw - 32px)); box-sizing: border-box; display: grid; gap: 4px; padding: 16px 44px 16px 18px; background: var(--a-sup, #fff); color: var(--a-texto); border: 1px solid var(--a-linea); border-left: 4px solid var(--a-vino); border-radius: 14px; box-shadow: 0 18px 40px rgba(29, 21, 23, .22); font-size: 14px; }
+.adm .ficha-butaca .cerrar { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--a-sup2); font-size: 20px; line-height: 1; cursor: pointer; color: var(--a-texto); }
+.adm .ficha-butaca .fb-num { font-size: 18px; }
+.adm .ficha-butaca .fb-estado { font-weight: 600; color: var(--a-vino); }
+.adm .ficha-butaca .fb-nombre { font-size: 16px; font-weight: 700; margin-top: 4px; }
+.adm .ficha-butaca a { color: var(--a-vino); font-weight: 600; }
+.adm .ficha-butaca .fb-acciones { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; font-size: 13.5px; }
+@media (max-width: 600px) { .adm .ficha-butaca { right: 16px; left: 16px; bottom: 16px; width: auto; } }
+@media print { .adm .ficha-butaca, .adm .leyenda-pista { display: none; } }

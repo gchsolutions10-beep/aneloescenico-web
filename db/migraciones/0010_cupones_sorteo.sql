@@ -1,0 +1,1 @@
+ALTER TABLE "cupones" ADD COLUMN "butacas" jsonb;

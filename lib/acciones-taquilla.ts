@@ -472,3 +472,30 @@ export async function accionInfoButaca(funcionId: number, numero: number): Promi
   await exigirEquipo();
   return t.infoButaca(Number(funcionId), Number(numero));
 }
+
+export async function accionSorteo(f: FormData) {
+  await exigirAdmin();
+  const { sortearButacas, deshacerSorteo, intercambiarCupones, asignarButacasCupon, verCupon } = await import("./cupones");
+  const id = entero(f, "id");
+  const base = `/admin/funciones/${id}?tab=cupones`;
+  let destino: string;
+  try {
+    const accion = txt(f, "accion");
+    if (accion === "deshacer") destino = `${base}&ok=${Date.now()}&deshecho=${await deshacerSorteo(id)}`;
+    else if (accion === "intercambiar") {
+      await intercambiarCupones(id, txt(f, "a"), txt(f, "b"));
+      destino = `${base}&ok=${Date.now()}&cambio=${encodeURIComponent(`Listo: ${verCupon(txt(f, "a").toUpperCase())} y ${verCupon(txt(f, "b").toUpperCase())} intercambiaron sus butacas.`)}`;
+    } else if (accion === "asignar") {
+      const nums = await asignarButacasCupon(id, txt(f, "cupon"), txt(f, "butacas").split(/[^0-9]+/).map(Number).filter(Boolean));
+      destino = `${base}&ok=${Date.now()}&cambio=${encodeURIComponent(`Listo: el cupón ${verCupon(txt(f, "cupon").toUpperCase())} quedó con las butacas ${nums.join(", ")}.`)}`;
+    } else if (accion === "repetir") {
+      await deshacerSorteo(id);
+      destino = `${base}&ok=${Date.now()}&sorteados=${(await sortearButacas(id)).cupones}`;
+    }
+    else { const r = await sortearButacas(id); destino = `${base}&ok=${Date.now()}&sorteados=${r.cupones}`; }
+  } catch (e) {
+    destino = conError(base, e);
+  }
+  updateTag("cupos");
+  redirect(destino);
+}

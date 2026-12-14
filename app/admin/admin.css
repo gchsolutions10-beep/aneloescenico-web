@@ -621,3 +621,6 @@ a.cifra:hover { border-color: #cfc5be; transform: translateY(-1px); }
 .adm .ficha-butaca .fb-acciones { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; font-size: 13.5px; }
 @media (max-width: 600px) { .adm .ficha-butaca { right: 16px; left: 16px; bottom: 16px; width: auto; } }
 @media print { .adm .ficha-butaca, .adm .leyenda-pista { display: none; } }
+.adm .cambios-mano { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--a-linea); border-radius: 10px; background: var(--a-sup2); }
+.adm .cambios-mano summary { cursor: pointer; font-weight: 600; }
+.adm .cambios-mano[open] summary { margin-bottom: 10px; }

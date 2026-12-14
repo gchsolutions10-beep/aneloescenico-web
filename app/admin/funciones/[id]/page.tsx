@@ -11,7 +11,7 @@ import PlanoButacas from "@/components/PlanoButacas";
 import SubirImagen from "@/components/SubirImagen";
 import { db, schema } from "@/db";
 import { CopiarLista, GenerarCupones } from "@/components/panel/Cupones";
-import { accionCupon, accionReservar, accionBorrarActor, accionCrearPlano, accionGuardarActor, accionGuardarVenta, accionSoloCupon } from "@/lib/acciones-taquilla";
+import { accionCupon, accionSorteo, accionReservar, accionBorrarActor, accionCrearPlano, accionGuardarActor, accionGuardarVenta, accionSoloCupon } from "@/lib/acciones-taquilla";
 import { urlBase } from "@/lib/correo";
 import { cuponesDe, verCupon } from "@/lib/cupones";
 import { getConfig } from "@/lib/datos";
@@ -227,11 +227,16 @@ async function TabCupones({ f, sala, q }: { f: FuncionFila; sala: number; q: Rec
   const base = `/admin/funciones/${f.id}`;
   const cuando = f.fechaHora ? `${fechaLarga(f.fechaHora)}, ${hora(f.fechaHora)}` : "fecha por anunciar";
   const enlace = (c: string) => `${urlBase()}/cupon/${c}`;
-  const mensaje = (c: (typeof lista)[number]) => mensajeCupon({ para: c.etiqueta, titulo: f.titulo, cuando, cantidad: c.cantidad, codigo: verCupon(c.codigo), enlace: enlace(c.codigo) });
+  const mensaje = (c: (typeof lista)[number]) => mensajeCupon({ para: c.etiqueta, titulo: f.titulo, cuando, cantidad: c.cantidad, codigo: verCupon(c.codigo), enlace: enlace(c.codigo), butacas: c.butacas ?? undefined });
+  const sorteados = activos.filter((c) => c.butacas?.length).length;
+  const porSortear = activos.filter((c) => !c.butacas?.length && c.usadas === 0).length;
   const todo = activos.map((c, i) => `— Cupón ${i + 1} de ${activos.length}${c.etiqueta ? ` (${c.etiqueta})` : ""} —\n${mensaje(c)}`).join("\n\n");
   return (
     <>
       {q.creados && <p className="nota" role="status">Listo: se crearon {q.creados} {q.creados === "1" ? "cupón" : "cupones"}.</p>}
+      {q.sorteados && <p className="nota" role="status">Sorteo hecho: {q.sorteados} {q.sorteados === "1" ? "cupón recibió" : "cupones recibieron"} sus butacas al azar.</p>}
+      {q.cambio && <p className="nota" role="status">{q.cambio}</p>}
+      {q.deshecho && <p className="nota" role="status">Sorteo deshecho: {q.deshecho} {q.deshecho === "1" ? "cupón quedó" : "cupones quedaron"} sin butacas.</p>}
       <section className="panel">
         <div className="cab">
           <div>
@@ -265,6 +270,44 @@ async function TabCupones({ f, sala, q }: { f: FuncionFila; sala: number; q: Rec
       {activos.length > 0 && (
         <section className="panel">
           <div className="cab">
+            <div>
+              <h2>Butacas al azar (opcional)</h2>
+              <p className="tenue" style={{ fontSize: 13, marginTop: 3, maxWidth: "72ch" }}>Si prefieres que no importe quién entra primero, sortea las butacas: cada cupón recibe al azar un grupo de butacas seguidas, para que la familia quede junta. La familia ya no elige: escribe su nombre y recibe sus butacas. Hazlo <b>antes</b> de repartir los cupones, así la tarjeta y el WhatsApp ya dicen sus butacas. Si no sorteas, cada familia elige en el plano.</p>
+            </div>
+            <form action={accionSorteo} className="acciones">
+              <input type="hidden" name="id" value={f.id} />
+              {porSortear > 0 && <button className="btn" name="accion" value="sortear">Sortear butacas{sorteados ? ` de ${porSortear} cupones nuevos` : ""}</button>}
+              {sorteados > 0 && <button className="btn sec" name="accion" value="repetir" title="Deshace el sorteo de los cupones sin usar y sortea de nuevo.">Repetir el sorteo</button>}
+              {sorteados > 0 && <button className="btn sec" name="accion" value="deshacer" title="Los cupones que ya se usaron conservan sus butacas.">Deshacer el sorteo</button>}
+            </form>
+          </div>
+          {sorteados > 0 && <>
+            <p className="tenue" style={{ margin: 0, fontSize: 13 }}>{sorteados} {sorteados === 1 ? "cupón tiene" : "cupones tienen"} butacas sorteadas. En el plano (Vender entradas o Butacas) se ven reservadas con el código del cupón: toca una para ver de cuál es. Repetir o deshacer no toca los cupones que una familia ya usó.</p>
+            <details className="cambios-mano">
+              <summary>Cambiar a mano (casos especiales)</summary>
+              <form action={accionSorteo} className="fila" style={{ alignItems: "end" }}>
+                <input type="hidden" name="id" value={f.id} />
+                <div className="campo"><label htmlFor="ia">Intercambiar las butacas del cupón</label><input id="ia" name="a" list="cupones-sorteados" required placeholder="ABC-123" autoComplete="off" /></div>
+                <div className="campo"><label htmlFor="ib">con las del cupón</label><input id="ib" name="b" list="cupones-sorteados" required placeholder="XYZ-789" autoComplete="off" /></div>
+                <div><button className="btn sec" name="accion" value="intercambiar">Intercambiar</button></div>
+              </form>
+              <small className="tenue">Para pasar una familia a otro lugar: intercambia con un cupón de la misma cantidad que tenga las butacas que quieres.</small>
+              <form action={accionSorteo} className="fila" style={{ alignItems: "end", marginTop: 12 }}>
+                <input type="hidden" name="id" value={f.id} />
+                <div className="campo"><label htmlFor="ac">Asignar al cupón</label><input id="ac" name="cupon" list="cupones-sorteados" required placeholder="ABC-123" autoComplete="off" /></div>
+                <div className="campo"><label htmlFor="ab">las butacas</label><input id="ab" name="butacas" required placeholder="12, 13, 16, 17" autoComplete="off" /></div>
+                <div><button className="btn sec" name="accion" value="asignar">Asignar</button></div>
+              </form>
+              <small className="tenue">Las butacas nuevas deben estar libres (o ser del mismo cupón). Las que deja quedan libres.</small>
+              <datalist id="cupones-sorteados">{activos.filter((c) => c.usadas === 0).map((c) => <option key={c.id} value={verCupon(c.codigo)}>{`${c.cantidad} entradas${c.butacas?.length ? ` · butacas ${c.butacas.join(", ")}` : ""}${c.etiqueta ? ` · ${c.etiqueta}` : ""}`}</option>)}</datalist>
+            </details>
+          </>}
+        </section>
+      )}
+
+      {activos.length > 0 && (
+        <section className="panel">
+          <div className="cab">
             <div><h2>Repartir</h2><p className="tenue" style={{ fontSize: 13, marginTop: 3 }}>Imprime las tarjetas para entregarlas en clase, o envía cada cupón por WhatsApp.</p></div>
             <div className="acciones">
               <Link className="btn" href={`${base}/cupones`} target="_blank">Hoja para imprimir ↗</Link>
@@ -282,7 +325,7 @@ async function TabCupones({ f, sala, q }: { f: FuncionFila; sala: number; q: Rec
               {lista.map((c) => (
                 <tr key={c.id} id={`c${c.id}`} style={c.anuladoEl ? { opacity: 0.55 } : undefined}>
                   <td><b style={{ fontFamily: "ui-monospace, monospace", letterSpacing: ".06em" }}>{verCupon(c.codigo)}</b>{c.anuladoEl && <> <span className="pastilla">Anulado</span></>}</td>
-                  <td>{c.usadas} de {c.cantidad}{c.usadas >= c.cantidad && <> <span className="pastilla si">Completo</span></>}</td>
+                  <td>{c.usadas} de {c.cantidad}{c.usadas >= c.cantidad && <> <span className="pastilla si">Completo</span></>}{c.butacas?.length ? <><br /><span className="tenue" style={{ fontSize: 12.5 }}>Butacas {c.butacas.join(", ")}</span></> : null}</td>
                   <td>
                     <form action={accionCupon} className="etiqueta-cupon">
                       <input type="hidden" name="id" value={f.id} /><input type="hidden" name="cupon" value={c.id} />

@@ -335,3 +335,5 @@ body:has(.cargos) .whatsapp { display: none; }
 .l-dentro .silueta, .l-fuera .silueta { width: 11px; height: 11px; }
 .cupon-ok { display: grid; gap: 4px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--oro, #e3bd5e); background: color-mix(in srgb, var(--oro, #e3bd5e) 12%, transparent); }
 .cupon-ok b { font-size: 1.1rem; }
+.cupon-butacas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.cupon-butacas i { font-style: normal; font-weight: 800; font-size: 1.15rem; min-width: 2.6em; padding: 8px 10px; text-align: center; border-radius: 10px; background: #4fd08a; color: #111; }

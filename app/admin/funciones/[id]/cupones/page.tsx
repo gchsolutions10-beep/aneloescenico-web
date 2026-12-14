@@ -55,8 +55,9 @@ async function Hoja({ params, searchParams }: Props) {
                 <div>
                   <p className="tc-vale">Vale por <b>{c.cantidad}</b> {c.cantidad === 1 ? "entrada gratis" : "entradas gratis"}</p>
                   {c.etiqueta && <p className="tc-para">Para: {c.etiqueta}</p>}
+                  {c.butacas?.length ? <p className="tc-para">Butacas: {c.butacas.join(", ")}</p> : null}
                   <p className="tc-codigo">{verCupon(c.codigo)}</p>
-                  <p className="tc-pasos">Escanea el QR con la cámara (o entra a <b>{web}/cupon</b>), elige tus butacas y escribe tu nombre.</p>
+                  <p className="tc-pasos">Escanea el QR con la cámara (o entra a <b>{web}/cupon</b>){c.butacas?.length ? "" : ", elige tus butacas"} y escribe tu nombre para recibir las entradas.</p>
                 </div>
                 <div className="tc-qr" dangerouslySetInnerHTML={{ __html: qrs[i] }} />
               </div>

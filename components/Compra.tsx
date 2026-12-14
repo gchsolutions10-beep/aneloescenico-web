@@ -23,13 +23,13 @@ export function ElegirButacas({ funcionId, plano, max, tasa, minutos }: { funcio
 }
 
 /** Canje de un cupón: plano con hasta N butacas, nombre obligatorio y teléfono. */
-export function CanjearCupon({ funcionId, plano, cupon, restantes }: { funcionId: number; plano: EstadoPlano; cupon: string; restantes: number }) {
+export function CanjearCupon({ funcionId, plano, cupon, restantes = 0, asignadas }: { funcionId?: number; plano?: EstadoPlano; cupon: string; restantes?: number; asignadas?: number[] }) {
   const [estado, accion, enviando] = useActionState(accionCanjearCupon, null);
   const v = estado?.valores;
   return (
     <form action={accion} className="formulario">
       <input type="hidden" name="cupon" value={cupon} />
-      <PlanoButacas funcionId={funcionId} inicial={plano} max={restantes} publico />
+      {asignadas ? <input type="hidden" name="numeros" value={asignadas.join(",")} /> : <PlanoButacas funcionId={funcionId!} inicial={plano!} max={restantes} publico />}
       <div className="campo"><label htmlFor="c-nombre">Tu nombre y apellido <span className="tenue" style={{ fontWeight: 400 }}>(obligatorio)</span></label><input id="c-nombre" name="nombre" required minLength={3} autoComplete="name" defaultValue={v?.nombre} /><small className="tenue">Va impreso en las entradas.</small></div>
       <div className="campo"><label htmlFor="c-tel">Teléfono o WhatsApp <span className="tenue" style={{ fontWeight: 400 }}>(opcional)</span></label><input id="c-tel" name="telefono" type="tel" autoComplete="tel" defaultValue={v?.telefono} /></div>
       {estado?.error && <p className="aviso error" role="alert">{estado.error}</p>}

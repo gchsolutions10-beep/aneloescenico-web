@@ -376,9 +376,62 @@ async function main() {
   const cfc = (await cierrePorFuncion([fc.id]))[0];
   assert.equal(cfc.cortesias, cfc.entradas, "las entradas de cupón cuentan como invitaciones");
   assert.equal(cfc.dineroUsd, 0);
+  // Sorteo: cada cupón sin usar recibe al azar un grupo de butacas seguidas
+  const sorteo = await cup.sortearButacas(fc.id);
+  assert.equal(sorteo.cupones, 42);
+  await falla(cup.sortearButacas(fc.id), /No hay cupones/);
+  lista = await cup.cuponesDe(fc.id);
+  const conButacas = lista.filter((c) => c.butacas?.length);
+  assert.equal(conButacas.length, 42);
+  const todasS = conButacas.flatMap((c) => c.butacas!);
+  assert.equal(new Set(todasS).size, todasS.length, "ninguna butaca se repite");
+  assert.ok((await t.estadoPlano(fcv, "publico")).butacas.filter((b) => todasS.includes(b.n)).every((b) => b.e === "vendida"), "el público las ve ocupadas");
+  const s6 = conButacas.find((c) => c.cantidad === 6)!;
+  assert.deepEqual((await cup.leerCupon(s6.codigo)).asignadas, s6.butacas);
+  const cs = await cup.canjearCupon({ codigo: s6.codigo, numeros: [1], nombre: "Familia Sorteada", telefono: "" });
+  assert.deepEqual((await orden(cs)).detalle.map((d) => d.numero), s6.butacas, "recibe sus butacas sorteadas, no las que pida");
+  assert.equal(await cup.deshacerSorteo(fc.id), 41, "el cupón ya usado conserva sus butacas");
+  assert.equal(await estadoDe(fc.id, conButacas.find((c) => c.id !== s6.id)!.butacas![0]), "libre");
   await t.eliminarFuncion(fc.id);
+  // La función de hoy: sala vacía, 39×4 + 3×6 + 2×5. Cada familia junta y sin cruzar el pasillo.
+  for (let vuelta = 0; vuelta < 5; vuelta++) {
+    const [fs] = await db().insert(funciones).values({ slug: `prueba-sorteo-${vuelta}-${Date.now()}`, titulo: "Sorteo", estado: "a_la_venta", fechaHora: new Date(Date.now() + 86400_000) }).returning();
+    await t.crearPlano(fs.id, sala.id); await cup.soloConCupon(fs.id, true);
+    await cup.generarCupones(fs.id, [{ cupones: 39, entradas: 4 }, { cupones: 3, entradas: 6 }, { cupones: 2, entradas: 5 }]);
+    assert.equal((await cup.sortearButacas(fs.id)).butacas, 184);
+    const geo = new Map((await db().select().from(butacas).where(eq(butacas.funcionId, fs.id))).map((b) => [b.numero, b]));
+    assert.ok([...geo.values()].every((b) => b.estado === "bloqueada"), "la sala completa queda repartida");
+    for (const c of await db().select().from(schema.cupones).where(eq(schema.cupones.funcionId, fs.id))) {
+      const bs = c.butacas!.map((n) => geo.get(n)!);
+      assert.equal(new Set(bs.map((b) => b.bloque)).size, 1, `cupón de ${c.cantidad}: sin cruzar el pasillo`);
+      for (let k = 1; k < bs.length; k++) {
+        const a0 = bs[k - 1], b0 = bs[k];
+        const alLado = a0.fila === b0.fila && Math.abs(a0.pos - b0.pos) === 1;
+        const debajo = Math.abs(a0.fila - b0.fila) === 1 && Math.abs(a0.pos - b0.pos) <= 1;
+        assert.ok(alLado || debajo, `butacas ${a0.numero} y ${b0.numero} no quedan juntas`);
+      }
+    }
+    if (vuelta === 0) {
+      const cs = await cup.cuponesDe(fs.id);
+      const [x, y] = cs.filter((c) => c.cantidad === 4), z = cs.find((c) => c.cantidad === 6)!;
+      await cup.intercambiarCupones(fs.id, x.codigo, cup.verCupon(y.codigo).toLowerCase());
+      const tras = new Map((await cup.cuponesDe(fs.id)).map((c) => [c.id, c.butacas]));
+      assert.deepEqual([tras.get(x.id), tras.get(y.id)], [y.butacas, x.butacas]);
+      assert.equal((await db().select().from(butacas).where(and(eq(butacas.funcionId, fs.id), eq(butacas.numero, y.butacas![0]))))[0].reserva, `Cupón ${cup.verCupon(x.codigo)}`);
+      await falla(cup.intercambiarCupones(fs.id, x.codigo, z.codigo), /misma cantidad/);
+      await falla(cup.asignarButacasCupon(fs.id, x.codigo, [1, 2, 3, 4]), /no están libres/);
+      await cup.deshacerSorteo(fs.id);
+      assert.deepEqual(await cup.asignarButacasCupon(fs.id, x.codigo, [1, 2, 5, 6]), [1, 2, 5, 6]);
+      assert.deepEqual(await cup.asignarButacasCupon(fs.id, x.codigo, [5, 6, 9, 10]), [5, 6, 9, 10]);
+      assert.equal(await estadoDe(fs.id, 1), "libre", "las butacas que deja quedan libres");
+      await falla(cup.asignarButacasCupon(fs.id, x.codigo, [20, 21]), /4 butacas/);
+      assert.equal((await cup.sortearButacas(fs.id)).cupones, 43, "repetir el sorteo respeta lo asignado a mano");
+      assert.deepEqual((await cup.cuponesDe(fs.id)).find((c) => c.id === x.id)!.butacas, [5, 6, 9, 10]);
+    }
+    await t.eliminarFuncion(fs.id);
+  }
   assert.equal((await db().select().from(schema.cupones).where(eq(schema.cupones.funcionId, fc.id))).length, 0, "al borrar la función se van sus cupones");
-  paso("función gratis: 44 cupones = 184 butacas, nombre obligatorio, tope por cupón aun en simultáneo, anulado no sirve, cierre como invitación");
+  paso("función gratis: 44 cupones = 184 butacas, nombre obligatorio, tope por cupón aun en simultáneo, anulado no sirve, cierre como invitación, sorteo de butacas");
 
   // Diseño de la entrada
   assert.deepEqual(diseno.normalizar(null), diseno.DISENO_INICIAL);

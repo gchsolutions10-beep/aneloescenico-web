@@ -135,6 +135,8 @@ export const cupones = pgTable("cupones", {
   cantidad: integer("cantidad").notNull(),
   /** Para quién es (nombre del estudiante, familia…). Opcional. */
   etiqueta: text("etiqueta").notNull().default(""),
+  /** Butacas sorteadas para este cupón (función con butacas al azar). Null = la familia elige. */
+  butacas: jsonb("butacas").$type<number[]>(),
   anuladoEl: timestamp("anulado_el", { withTimezone: true }),
   creadoEl,
 }, (t) => [index("cupones_funcion_idx").on(t.funcionId)]);

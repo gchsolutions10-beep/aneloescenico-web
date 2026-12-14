@@ -149,9 +149,21 @@ async function ConCupon({ f, searchParams }: { f: Funcion; searchParams?: Props[
       </div>
     );
   }
+  const usadas = datos.cupon.cantidad - datos.restantes;
+  if (datos.asignadas) {
+    return (
+      <div className="formulario">
+        <div className="cupon-ok" role="status">
+          <b>Cupón {c}</b>
+          <span>Vale por {datos.cupon.cantidad} {datos.cupon.cantidad === 1 ? "entrada" : "entradas"}. La escuela sorteó las butacas: {datos.asignadas.length === 1 ? "la tuya es la" : "las tuyas son"}</span>
+          <span className="cupon-butacas">{datos.asignadas.map((n) => <i key={n}>{n}</i>)}</span>
+        </div>
+        <CanjearCupon cupon={datos.cupon.codigo} asignadas={datos.asignadas} />
+      </div>
+    );
+  }
   const plano = await estadoPlano(f, "publico");
   if (plano.libres === 0) return <p className="vacio">Ya no quedan butacas libres en esta función.</p>;
-  const usadas = datos.cupon.cantidad - datos.restantes;
   return (
     <div className="formulario">
       <div className="cupon-ok" role="status">

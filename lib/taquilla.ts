@@ -637,3 +637,27 @@ export async function infoButaca(funcionId: number, numero: number): Promise<Inf
     entrada: e ? { codigo: e.codigo, entro: e.usadaEl?.toISOString() ?? null, fuera: Boolean(e.fueraDesde) } : null,
   };
 }
+
+/**
+ * Numeración especial: las butacas elegidas (por ejemplo, sillas agregadas a una sala que ya tenía
+ * sus números pegados) pasan a numerarse al final, y las demás conservan la numeración seguida de
+ * siempre. Con `numeros` vacío vuelve a la numeración corrida de la sala. Solo antes de vender o
+ * sortear: con butacas ya tomadas no se puede, porque cambiaría el número de entradas emitidas.
+ */
+export async function numerarAlFinal(funcionId: number, numeros: number[]): Promise<{ total: number; alFinal: number }> {
+  const elegidas = new Set(numeros);
+  return db().transaction(async (tx) => {
+    const todas = await tx.select({ id: butacas.id, numero: butacas.numero, estado: butacas.estado, ordenId: butacas.ordenId, reserva: butacas.reserva }).from(butacas)
+      .where(eq(butacas.funcionId, funcionId)).orderBy(asc(butacas.id)).for("update");
+    if (todas.length === 0) throw new ErrorTaquilla("Esta función no tiene butacas.");
+    if (todas.some((b) => b.ordenId != null || !["libre", "bloqueada"].includes(b.estado) || b.reserva?.startsWith("Cupón "))) {
+      throw new ErrorTaquilla("Ya hay butacas vendidas, apartadas o sorteadas para cupones: la numeración solo se cambia antes. Deshaz el sorteo primero.");
+    }
+    // Orden base: la numeración corrida de la sala (en el orden en que se crearon las butacas).
+    const normales = todas.filter((b) => !elegidas.has(b.numero)), alFinal = todas.filter((b) => elegidas.has(b.numero));
+    const mapa = [...normales, ...alFinal].map((b, i) => ({ id: b.id, nuevo: i + 1 }));
+    await tx.update(butacas).set({ numero: sql`${butacas.numero} + 100000` }).where(eq(butacas.funcionId, funcionId));
+    await tx.execute(sql`UPDATE butacas b SET numero = m.nuevo FROM jsonb_to_recordset(${JSON.stringify(mapa)}::jsonb) AS m(id int, nuevo int) WHERE b.id = m.id`);
+    return { total: todas.length, alFinal: alFinal.length };
+  });
+}

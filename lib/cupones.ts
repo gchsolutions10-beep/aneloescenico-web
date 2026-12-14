@@ -187,10 +187,11 @@ export async function etiquetarCupon(id: number, etiqueta: string) {
 
 /** Lo que ve la familia al escribir su código: para qué función es y cuántas entradas le quedan. */
 export async function leerCupon(codigoCrudo: string, funcionId?: number) {
-  const codigo = limpiarCupon(codigoCrudo);
+  // Se acepta el código o el nombre del estudiante (MauricioChavez).
+  const codigo = (await resolverCupon(codigoCrudo, funcionId)) ?? limpiarCupon(codigoCrudo);
   if (!codigo) throw new ErrorTaquilla("Escribe el código de tu cupón.");
   const [fila] = await db().select({ c: cupones, usadas: usadasSql, f: funciones }).from(cupones).innerJoin(funciones, eq(cupones.funcionId, funciones.id)).where(eq(cupones.codigo, codigo));
-  if (!fila || fila.c.anuladoEl) throw new ErrorTaquilla("Ese cupón no existe o fue anulado. Revisa el código.");
+  if (!fila || fila.c.anuladoEl) throw new ErrorTaquilla(codigo.length === 6 ? "Ese cupón no existe o fue anulado. Revisa el código." : "No encontramos un cupón con ese código o ese nombre. Escribe el nombre del estudiante pegado, como en el mensaje (por ejemplo MauricioChavez), o el código de la tarjeta.");
   if (funcionId != null && fila.f.id !== funcionId) throw new ErrorTaquilla(`Ese cupón es para otra función: ${fila.f.titulo}.`);
   const restantes = Math.max(0, fila.c.cantidad - Number(fila.usadas));
   // Butacas sorteadas que todavía no tienen entrada.
@@ -228,6 +229,8 @@ export async function canjearCupon(v: { codigo: string; numeros: number[]; nombr
         .where(and(eq(ordenes.cuponId, c.id), eq(ordenes.estado, "pagada"), isNull(schema.entradas.anuladaEl)))).map((x) => x.n));
       numeros = c.butacas.filter((n) => !emitidas.has(n)).slice(0, restantes);
       if (numeros.length === 0) throw new ErrorTaquilla("Este cupón ya se usó completo.");
+    } else if (f.ruletaCupon) {
+      throw new ErrorTaquilla("En esta función las butacas se sortean con la ruleta: pulsa «Girar la ruleta».");
     } else numeros = validarNumeros(v.numeros);
     if (numeros.length > restantes) throw new ErrorTaquilla(`Tu cupón te deja elegir ${restantes} ${restantes === 1 ? "butaca" : "butacas"} más.`);
     const { detalle } = await detalleYTotal(tx, f, numeros);
@@ -402,4 +405,241 @@ export async function deshacerEmision(funcionId: number): Promise<number> {
     }
     return os.length;
   });
+}
+
+// ---------- Ruleta al canjear ----------
+// La familia escribe su código (o el nombre del estudiante) y gira una ruleta: en ese momento el
+// sistema le sortea un grupo de butacas juntas entre las libres. Llegar primero no da mejores
+// puestos (es al azar), y el sorteo nunca deja a los cupones que faltan sin lugar juntos.
+
+export type Asiento = { numero: number; bloque: string; fila: number; pos: number; libre: boolean };
+
+/** ¿Caben todos estos grupos, cada uno entero, en estos tramos de butacas seguidas? (el más grande primero, en el tramo más justo). */
+export function caben(grupos: number[], tramos: number[]): boolean {
+  const cap = [...tramos];
+  for (const n of [...grupos].sort((a, b) => b - a)) {
+    let k = -1;
+    for (let i = 0; i < cap.length; i++) if (cap[i] >= n && (k < 0 || cap[i] < cap[k])) k = i;
+    if (k < 0) return false;
+    cap[k] -= n;
+  }
+  return true;
+}
+
+/** Cada lado en zigzag (una fila de izquierda a derecha, la siguiente al revés), con todas sus butacas. */
+function recorridos(sala: Asiento[]) {
+  const lados = [...new Set(sala.map((b) => b.bloque))]
+    .sort((a, b) => Math.min(...sala.filter((x) => x.bloque === a).map((x) => x.numero)) - Math.min(...sala.filter((x) => x.bloque === b).map((x) => x.numero)));
+  return lados.map((lado) => {
+    const filas = [...new Set(sala.filter((b) => b.bloque === lado).map((b) => b.fila))].sort((a, b) => a - b);
+    return {
+      lado, central: Math.abs(lados.indexOf(lado) - (lados.length - 1) / 2) < 1,
+      orden: filas.flatMap((f, k) => {
+        const fila = sala.filter((b) => b.bloque === lado && b.fila === f).sort((a, b) => a.pos - b.pos);
+        return k % 2 ? fila.reverse() : fila;
+      }),
+    };
+  });
+}
+
+/** Tramos de butacas libres seguidas (en el zigzag de cada lado). */
+function tramosLibres(sala: Asiento[]) {
+  const t: { lado: string; central: boolean; asientos: Asiento[] }[] = [];
+  for (const r of recorridos(sala)) {
+    let actual: Asiento[] = [];
+    for (const b of [...r.orden, null]) {
+      if (b?.libre) { actual.push(b); continue; }
+      if (actual.length) t.push({ lado: r.lado, central: r.central, asientos: actual });
+      actual = [];
+    }
+  }
+  return t;
+}
+
+/** Si quedan los grupos pendientes juntos con las butacas libres de ahora. */
+export function cabenPendientes(sala: Asiento[], pendientes: number[]): boolean {
+  return caben(pendientes, tramosLibres(sala).map((t) => t.asientos.length));
+}
+
+/**
+ * Elige al azar un grupo de `n` butacas juntas para un cupón:
+ * - entre todas las posiciones posibles (el grupo entero en un mismo lado, en zigzag si cambia de fila);
+ * - los grupos más grandes que el más chico, de preferencia en el lado del medio, y los chicos en los laterales;
+ * - de preferencia sin dejar huecos sueltos que nadie podría usar;
+ * - y solo donde los cupones que faltan (`pendientes`) sigan cabiendo juntos.
+ * Si no hay ninguna posición así, la más cercana posible. Devuelve null si no hay `n` butacas libres.
+ */
+export function elegirGrupo(sala: Asiento[], n: number, pendientes: number[], azar: (k: number) => number = randomInt): number[] | null {
+  const libres = sala.filter((b) => b.libre);
+  if (libres.length < n) return null;
+  const menor = Math.min(n, ...pendientes);
+  const tramos = tramosLibres(sala);
+  const mezclar = <T,>(xs: T[]) => { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = azar(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  // Un reparto completo al azar de este cupón y de todos los que faltan: cada grupo a un tramo
+  // (los grandes de preferencia en el centro, los chicos en los laterales), elegido al azar según
+  // el espacio que queda; dentro de cada tramo, los grupos en orden al azar, uno tras otro.
+  // A la familia le toca el lugar de su grupo en ese reparto. Así la sala nunca se llena de huecos sueltos.
+  const yo = -1;
+  for (let intento = 0; intento < 800; intento++) {
+    const conPreferencia = intento < 400;
+    // Si no caben todos (más cupones que butacas), al final se planifica con los que sí caben.
+    const estricto = intento < 600;
+    const cap = tramos.map((t) => t.asientos.length);
+    const en = new Map<number, number>();
+    const orden = mezclar([...pendientes.map((m, i) => ({ id: i, n: m })), { id: yo, n }]).sort((x, y) => y.n - x.n);
+    let ok = true;
+    for (const g of orden) {
+      const quiere = g.n > menor;
+      const posibles = tramos.map((t, k) => k).filter((k) => cap[k] >= g.n);
+      const preferidos = conPreferencia ? posibles.filter((k) => tramos[k].central === quiere) : [];
+      const lista = preferidos.length ? preferidos : posibles;
+      if (!lista.length) { if (estricto || g.id === yo) { ok = false; break; } continue; }
+      // Al azar, con más probabilidad donde hay más espacio.
+      let r = azar(lista.reduce((s2, x) => s2 + cap[x], 0)), k = lista[0];
+      for (const x of lista) { if (r < cap[x]) { k = x; break; } r -= cap[x]; }
+      en.set(g.id, k); cap[k] -= g.n;
+    }
+    if (!ok) continue;
+    const k = en.get(yo)!;
+    const delTramo = mezclar(orden.filter((g) => en.get(g.id) === k));
+    let desde = 0;
+    for (const g of delTramo) { if (g.id === yo) break; desde += g.n; }
+    // El espacio que sobra en el tramo también va en un lugar al azar (adelante, en medio o al final).
+    const sobra = tramos[k].asientos.length - delTramo.reduce((s2, g) => s2 + g.n, 0);
+    const corte = azar(delTramo.length + 1), idx = delTramo.findIndex((g) => g.id === yo);
+    if (corte <= idx) desde += sobra;
+    return tramos[k].asientos.slice(desde, desde + n).map((b) => b.numero);
+  }
+  // Ningún reparto deja a todos juntos: cualquier lugar donde quepa este grupo entero, al azar.
+  const cands = tramos.flatMap((t) => Array.from({ length: Math.max(0, t.asientos.length - n + 1) }, (_, i) => t.asientos.slice(i, i + n).map((b) => b.numero)));
+  if (cands.length) return cands[azar(cands.length)];
+  // No hay n butacas seguidas: las más cercanas a una butaca libre al azar (mismo lado primero).
+  const centro = libres[azar(libres.length)];
+  return libres
+    .map((b) => ({ b, d: (b.bloque === centro.bloque ? 0 : 1000) + Math.abs(b.fila - centro.fila) * 2 + Math.abs(b.pos - centro.pos) }))
+    .sort((x, y) => x.d - y.d).slice(0, n).map((x) => x.b.numero);
+}
+
+/** Estado de la sala y cupones que faltan por girar, para la ruleta y su revisión en el panel. */
+async function salaParaRuleta(tx: TxC, funcionId: number, sinCupon?: number) {
+  const sala = (await tx.select({ numero: butacas.numero, bloque: butacas.bloque, fila: butacas.fila, pos: butacas.pos, estado: butacas.estado }).from(butacas)
+    .where(eq(butacas.funcionId, funcionId))).map((b) => ({ ...b, libre: b.estado === "libre" }));
+  const pendientes = (await tx.select({ c: cupones, usadas: usadasSql }).from(cupones)
+    .where(and(eq(cupones.funcionId, funcionId), isNull(cupones.anuladoEl), isNull(cupones.butacas))))
+    .filter((x) => Number(x.usadas) === 0 && x.c.id !== sinCupon).map((x) => x.c.cantidad);
+  return { sala, pendientes };
+}
+
+/** Revisión para el panel: si con las butacas libres (sin las reservadas) caben juntos todos los cupones que faltan. */
+export async function revisarRuleta(funcionId: number): Promise<{ libres: number; piden: number; juntos: boolean }> {
+  const { sala, pendientes } = await salaParaRuleta(db() as unknown as TxC, funcionId);
+  return { libres: sala.filter((b) => b.libre).length, piden: pendientes.reduce((s, n) => s + n, 0), juntos: cabenPendientes(sala, pendientes) };
+}
+
+/**
+ * Gira la ruleta de un cupón: le sortea sus butacas y emite sus entradas a nombre de la familia.
+ * Se gira una sola vez: si el cupón ya tiene butacas, se usan esas. Las ruletas de una misma
+ * función se hacen de a una (bloqueo de la función), así dos familias nunca reciben la misma butaca.
+ */
+export async function girarRuleta(v: { codigo: string; nombre: string; telefono: string }): Promise<{ orden: string; butacas: number[] }> {
+  const nombre = v.nombre.trim().replace(/\s+/g, " ");
+  if (nombre.length < 3) throw new ErrorTaquilla("Escribe tu nombre y apellido: es obligatorio para recibir las entradas.");
+  const codigo = limpiarCupon(v.codigo);
+  await db().transaction(async (tx) => {
+    const [c0] = await tx.select().from(cupones).where(eq(cupones.codigo, codigo));
+    if (!c0 || c0.anuladoEl) throw new ErrorTaquilla("Ese cupón no existe o fue anulado. Revisa el código.");
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(4201, ${c0.funcionId})`);
+    await limpiarVencidas(tx);
+    const [c] = await tx.select().from(cupones).where(eq(cupones.id, c0.id)).for("update");
+    const [f] = await tx.select().from(funciones).where(eq(funciones.id, c.funcionId));
+    exigirEnVenta(f);
+    if (!f.ruletaCupon) throw new ErrorTaquilla("Esta función no usa la ruleta.");
+    const [{ usadas }] = await tx.select({ usadas: usadasSql }).from(cupones).where(eq(cupones.id, c.id));
+    if (Number(usadas) >= c.cantidad) throw new ErrorTaquilla("Este cupón ya se usó completo.");
+    if (c.butacas?.length || Number(usadas) > 0) return; // ya giró: se queda con lo que le tocó
+    const { sala, pendientes } = await salaParaRuleta(tx, f.id, c.id);
+    const nums = elegirGrupo(sala, c.cantidad, pendientes);
+    if (!nums) throw new ErrorTaquilla("Ya no quedan butacas libres suficientes para este cupón. Comunícate con la escuela.");
+    const r = await tx.update(butacas).set({ estado: "bloqueada", reserva: reservaDe(c) })
+      .where(and(eq(butacas.funcionId, f.id), inArray(butacas.numero, nums), eq(butacas.estado, "libre"))).returning({ n: butacas.numero });
+    if (r.length !== nums.length) throw new ErrorTaquilla("Otra familia giró al mismo tiempo. Vuelve a intentarlo.");
+    await tx.update(cupones).set({ butacas: nums }).where(eq(cupones.id, c.id));
+  });
+  const orden = await canjearCupon({ codigo, numeros: [], nombre, telefono: v.telefono });
+  const [c] = await db().select({ butacas: cupones.butacas }).from(cupones).where(eq(cupones.codigo, codigo));
+  return { orden, butacas: [...(c?.butacas ?? [])].sort((x, y) => x - y) };
+}
+
+/** Activa o quita la ruleta. Al activarla, se deshace el sorteo previo de los cupones sin usar. */
+export async function usarRuleta(funcionId: number, activar: boolean): Promise<number> {
+  await db().update(funciones).set({ ruletaCupon: activar }).where(eq(funciones.id, funcionId));
+  return activar ? deshacerSorteo(funcionId).catch(() => 0) : 0;
+}
+
+/**
+ * Mueve a mano las entradas de un cupón ya usado (por ejemplo, después de la ruleta). Las butacas
+ * nuevas deben estar libres o reservadas por el equipo (no de otro cupón); las que deja quedan libres.
+ * El QR de cada entrada sigue siendo el mismo: solo cambia su butaca.
+ */
+export async function moverEntradasCupon(funcionId: number, codigoCrudo: string, numerosCrudos: number[]): Promise<number[]> {
+  const nuevos = validarNumeros(numerosCrudos).sort((a, b) => a - b);
+  const codigo = limpiarCupon(codigoCrudo);
+  return db().transaction(async (tx) => {
+    const [c] = await tx.select().from(cupones).where(and(eq(cupones.codigo, codigo), eq(cupones.funcionId, funcionId))).for("update");
+    if (!c || c.anuladoEl) throw new ErrorTaquilla(`El cupón ${verCupon(codigo)} no existe en esta función o está anulado.`);
+    const es = await tx.select({ e: schema.entradas, o: ordenes }).from(schema.entradas).innerJoin(ordenes, eq(schema.entradas.ordenId, ordenes.id))
+      .where(and(eq(ordenes.cuponId, c.id), eq(ordenes.estado, "pagada"), isNull(schema.entradas.anuladaEl))).orderBy(asc(schema.entradas.numero)).for("update");
+    if (es.length === 0) throw new ErrorTaquilla(`El cupón ${verCupon(codigo)} todavía no tiene entradas.`);
+    if (nuevos.length !== es.length) throw new ErrorTaquilla(`El cupón ${verCupon(codigo)} tiene ${es.length} entradas: escribe ${es.length} butacas (escribiste ${nuevos.length}).`);
+    const viejos = es.map((x) => x.e.numero);
+    const salen = viejos.filter((n) => !nuevos.includes(n));
+    const entran = nuevos.filter((n) => !viejos.includes(n));
+    if (salen.length === 0) return nuevos;
+    // Se liberan las que deja y se toman las nuevas (libres o reservadas por el equipo, nunca de otro cupón).
+    await tx.update(butacas).set({ estado: "libre", ordenId: null, reserva: null })
+      .where(and(eq(butacas.funcionId, funcionId), inArray(butacas.numero, salen), inArray(butacas.ordenId, [...new Set(es.map((x) => x.o.id))])));
+    const destino = es.filter((x) => salen.includes(x.e.numero));
+    const zona = new Map((await tx.select({ n: butacas.numero, z: zonas.nombre }).from(butacas).innerJoin(zonas, eq(butacas.zonaId, zonas.id))
+      .where(and(eq(butacas.funcionId, funcionId), inArray(butacas.numero, entran)))).map((x) => [x.n, x.z]));
+    for (const [i, x] of destino.entries()) {
+      const n = entran[i];
+      const [ok] = await tx.update(butacas).set({ estado: "vendida", ordenId: x.o.id, reserva: null, apartadaHasta: null })
+        .where(and(eq(butacas.funcionId, funcionId), eq(butacas.numero, n),
+          sql`(${butacas.estado} = 'libre' OR (${butacas.estado} = 'bloqueada' AND coalesce(${butacas.reserva}, '') NOT LIKE 'Cupón %'))`)).returning({ n: butacas.numero });
+      if (!ok) throw new ErrorTaquilla(`La butaca ${n} no está libre (o es de otro cupón).`);
+      await tx.update(schema.entradas).set({ numero: n, zona: zona.get(n) ?? x.e.zona }).where(eq(schema.entradas.id, x.e.id));
+    }
+    for (const o of new Map(es.map((x) => [x.o.id, x.o])).values()) {
+      const nums = (await tx.select({ n: schema.entradas.numero }).from(schema.entradas).where(and(eq(schema.entradas.ordenId, o.id), isNull(schema.entradas.anuladaEl)))).map((x) => x.n);
+      await tx.update(ordenes).set({ detalle: nums.sort((a, b) => a - b).map((n) => ({ numero: n, zona: zona.get(n) ?? o.detalle[0]?.zona ?? "", precio: 0 })) }).where(eq(ordenes.id, o.id));
+    }
+    await tx.update(cupones).set({ butacas: nuevos }).where(eq(cupones.id, c.id));
+    return nuevos;
+  });
+}
+
+// ---------- Buscar el cupón por el nombre del estudiante ----------
+
+/** «Mauricio Chávez», «MauricioChavez» y «mauricio chavez» se escriben igual así. */
+export const nombrePegado = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * El código del cupón a partir de lo que escribió la familia: el código mismo o el nombre del
+ * estudiante (como está en el cupón, con o sin espacios). Solo cupones vigentes de funciones que
+ * no han pasado. Si hay dos cupones con el mismo nombre, pide el código.
+ */
+export async function resolverCupon(texto: string, funcionId?: number): Promise<string | null> {
+  const codigo = limpiarCupon(texto);
+  if (codigo.length === 6) {
+    const [c] = await db().select({ codigo: cupones.codigo }).from(cupones).where(eq(cupones.codigo, codigo));
+    if (c) return c.codigo;
+  }
+  const pegado = nombrePegado(texto);
+  if (pegado.length < 5) return null;
+  const hallados = await db().select({ codigo: cupones.codigo }).from(cupones).innerJoin(funciones, eq(cupones.funcionId, funciones.id))
+    .where(and(isNull(cupones.anuladoEl), funcionId != null ? eq(funciones.id, funcionId) : sql`${funciones.estado} NOT IN ('finalizada', 'cancelada')`,
+      sql`(${funciones.fechaHora} IS NULL OR ${funciones.fechaHora} > now() - interval '4 hours')`,
+      sql`regexp_replace(translate(lower(${cupones.etiqueta}), 'áàäâéèëêíìïîóòöôúùüûñ', 'aaaaeeeeiiiioooouuuun'), '[^a-z0-9]', '', 'g') = ${pegado}`)).limit(2);
+  if (hallados.length > 1) throw new ErrorTaquilla("Hay más de un cupón con ese nombre. Usa el código de tu cupón o pídelo a la escuela.");
+  return hallados[0]?.codigo ?? null;
 }

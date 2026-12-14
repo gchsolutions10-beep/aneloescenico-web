@@ -32,11 +32,11 @@ export function GenerarCupones({ funcionId, sala, repartidas }: { funcionId: num
 }
 
 /** Lista de mensajes para WhatsApp, con botón para copiarla toda. */
-export function CopiarLista({ texto }: { texto: string }) {
+export function CopiarLista({ texto, etiqueta = "Copiar la lista completa" }: { texto: string; etiqueta?: string }) {
   const [hecho, setHecho] = useState(false);
   return (
     <button type="button" className="btn sec" onClick={async () => { try { await navigator.clipboard.writeText(texto); setHecho(true); setTimeout(() => setHecho(false), 2500); } catch { /* sin permiso de portapapeles */ } }}>
-      {hecho ? "Copiada" : "Copiar la lista completa"}
+      {hecho ? "Copiado" : etiqueta}
     </button>
   );
 }

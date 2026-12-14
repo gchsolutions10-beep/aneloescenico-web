@@ -78,6 +78,13 @@
       "when": 1797248192055,
       "tag": "0010_cupones_sorteo",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797259763357,
+      "tag": "0011_cupones_ruleta",
+      "breakpoints": true
     }
   ]
 }

@@ -280,7 +280,22 @@ export async function accionReservar(f: FormData) {
   await exigirAdmin();
   const id = entero(f, "id");
   const base = `/admin/funciones/${id}?tab=butacas`;
-  const liberar = txt(f, "accion") === "liberar";
+  const accion = txt(f, "accion");
+  if (accion === "alfinal" || accion === "corrida") {
+    let destino: string;
+    try {
+      const r = await t.numerarAlFinal(id, accion === "corrida" ? [] : numeros(f));
+      if (accion === "alfinal" && r.alFinal === 0) throw new t.ErrorTaquilla("Toca en el plano las sillas agregadas que van al final.");
+      const texto = accion === "corrida" ? `Listo: las ${r.total} butacas volvieron a la numeración seguida de la sala.`
+        : `Listo: las ${r.alFinal} butacas elegidas quedaron del ${r.total - r.alFinal + 1} al ${r.total}; las demás conservan su número de siempre.`;
+      destino = `${base}&ok=${Date.now()}&numeracion=${encodeURIComponent(texto)}`;
+    } catch (e) {
+      destino = conError(base, e);
+    }
+    updateTag("cupos");
+    redirect(destino);
+  }
+  const liberar = accion === "liberar";
   const grupo = liberar ? "" : txt(f, "grupo");
   let destino: string;
   try {
@@ -481,7 +496,7 @@ export async function accionInfoButaca(funcionId: number, numero: number): Promi
 
 export async function accionSorteo(f: FormData) {
   await exigirAdmin();
-  const { sortearButacas, deshacerSorteo, intercambiarCupones, asignarButacasCupon, verCupon } = await import("./cupones");
+  const { sortearButacas, deshacerSorteo, intercambiarCupones, asignarButacasCupon, moverEntradasCupon, cuponesDe, limpiarCupon, verCupon } = await import("./cupones");
   const id = entero(f, "id");
   const base = `/admin/funciones/${id}?tab=cupones`;
   let destino: string;
@@ -492,7 +507,10 @@ export async function accionSorteo(f: FormData) {
       await intercambiarCupones(id, txt(f, "a"), txt(f, "b"));
       destino = `${base}&ok=${Date.now()}&cambio=${encodeURIComponent(`Listo: ${verCupon(txt(f, "a").toUpperCase())} y ${verCupon(txt(f, "b").toUpperCase())} intercambiaron sus butacas.`)}`;
     } else if (accion === "asignar") {
-      const nums = await asignarButacasCupon(id, txt(f, "cupon"), txt(f, "butacas").split(/[^0-9]+/).map(Number).filter(Boolean));
+      const pedidas = txt(f, "butacas").split(/[^0-9]+/).map(Number).filter(Boolean);
+      // Un cupón que ya tiene entradas (por ejemplo, ya giró la ruleta) mueve sus entradas; uno sin usar, su reserva.
+      const usado = (await cuponesDe(id)).find((c) => c.codigo === limpiarCupon(txt(f, "cupon")))?.usadas ?? 0;
+      const nums = usado > 0 ? await moverEntradasCupon(id, txt(f, "cupon"), pedidas) : await asignarButacasCupon(id, txt(f, "cupon"), pedidas);
       destino = `${base}&ok=${Date.now()}&cambio=${encodeURIComponent(`Listo: el cupón ${verCupon(txt(f, "cupon").toUpperCase())} quedó con las butacas ${nums.join(", ")}.`)}`;
     } else if (accion === "repetir") {
       await deshacerSorteo(id);
@@ -540,4 +558,30 @@ export async function accionEmitirCupones(f: FormData) {
   }
   updateTag("cupos");
   redirect(`${base}&ok=${Date.now()}&cambio=${encodeURIComponent(texto)}`);
+}
+
+/** Activa o quita la ruleta al canjear cupones (al activarla se deshace el sorteo previo de los cupones sin usar). */
+export async function accionRuleta(f: FormData) {
+  await exigirAdmin();
+  const { usarRuleta } = await import("./cupones");
+  const id = entero(f, "id");
+  const activar = txt(f, "activar") === "si";
+  const deshechos = await usarRuleta(id, activar);
+  updateTag("cupos");
+  const texto = activar ? `Ruleta activada: cada familia sortea sus butacas al canjear su cupón.${deshechos ? ` Se deshizo el sorteo previo de ${deshechos} cupones.` : ""}` : "Ruleta desactivada.";
+  redirect(`/admin/funciones/${id}?tab=cupones&ok=${Date.now()}&cambio=${encodeURIComponent(texto)}`);
+}
+
+export type Giro = { orden: string; butacas: number[] } | { error: string };
+
+/** La familia gira la ruleta de su cupón: el servidor sortea sus butacas y emite sus entradas. */
+export async function accionGirarRuleta(cupon: string, nombre: string, telefono: string): Promise<Giro> {
+  const { girarRuleta } = await import("./cupones");
+  try {
+    // Sin updateTag: refrescar los datos aquí redibujaría la página (cupón ya usado) y la ruleta
+    // desaparecería antes de girar. La función con cupones no muestra cupos en la cartelera.
+    return await girarRuleta({ codigo: String(cupon ?? ""), nombre: String(nombre ?? "").slice(0, 80), telefono: String(telefono ?? "").slice(0, 30) });
+  } catch (e) {
+    return { error: mensaje(e) };
+  }
 }

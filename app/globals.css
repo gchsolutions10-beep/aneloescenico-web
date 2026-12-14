@@ -337,3 +337,17 @@ body:has(.cargos) .whatsapp { display: none; }
 .cupon-ok b { font-size: 1.1rem; }
 .cupon-butacas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .cupon-butacas i { font-style: normal; font-weight: 800; font-size: 1.15rem; min-width: 2.6em; padding: 8px 10px; text-align: center; border-radius: 10px; background: #4fd08a; color: #111; }
+
+/* Ruleta del cupón */
+.ruleta-caja { display: grid; gap: 18px; }
+.ruleta { position: relative; width: min(300px, 80vw); aspect-ratio: 1; margin: 6px auto 0; }
+.ruleta-rueda { width: 100%; height: 100%; display: block; transition: transform 5s cubic-bezier(.12, .7, .14, 1); }
+.ruleta-rueda path.impar { fill: var(--telon); }
+.ruleta-rueda path.par { fill: var(--superficie); }
+.ruleta-rueda path { stroke: var(--acento); stroke-width: 1; }
+.ruleta-rueda text { fill: var(--texto); font-size: 13px; font-weight: 800; }
+.ruleta-rueda .centro { fill: var(--acento); }
+.ruleta-flecha { position: absolute; left: 50%; top: -6px; transform: translateX(-50%); width: 0; height: 0; border-left: 13px solid transparent; border-right: 13px solid transparent; border-top: 24px solid var(--acento); z-index: 1; filter: drop-shadow(0 2px 2px rgba(0,0,0,.5)); }
+.ruleta-boton { font-size: 1.1rem; padding: 14px 28px; }
+.ruleta-estado { text-align: center; font-weight: 700; color: var(--acento); margin: 0; }
+@media (prefers-reduced-motion: reduce) { .ruleta-rueda { transition-duration: 1s; } }

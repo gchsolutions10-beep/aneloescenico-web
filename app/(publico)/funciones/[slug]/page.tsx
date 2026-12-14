@@ -1,3 +1,4 @@
+import Ruleta from "@/components/Ruleta";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -129,12 +130,12 @@ async function ConCupon({ f, searchParams }: { f: Funcion; searchParams?: Props[
   const pedir = (
     <form className="formulario cupon-pedir" action={`/funciones/${f.slug}#entradas`}>
       <div className="campo">
-        <label htmlFor="cupon">Código de tu cupón</label>
+        <label htmlFor="cupon">{f.ruletaCupon ? "Código de tu cupón o nombre del estudiante" : "Código de tu cupón"}</label>
         <div className="bono-fila">
-          <input id="cupon" name="cupon" required autoCapitalize="characters" autoComplete="off" placeholder="Ej.: ABC-123" defaultValue={codigo} />
+          <input id="cupon" name="cupon" required autoCapitalize="characters" autoComplete="off" placeholder={f.ruletaCupon ? "Ej.: MauricioChavez o ABC-123" : "Ej.: ABC-123"} defaultValue={codigo} />
           <button className="boton">Usar cupón</button>
         </div>
-        <small className="tenue">Está en la tarjeta o en el mensaje que te dio la escuela. Si escaneaste el código QR, ya viene escrito.</small>
+        <small className="tenue">{f.ruletaCupon ? "Escribe el nombre del estudiante pegado (así: MauricioChavez) o el código de la tarjeta o del mensaje." : "Está en la tarjeta o en el mensaje que te dio la escuela. Si escaneaste el código QR, ya viene escrito."}</small>
       </div>
       {error && <p className="aviso error" role="alert">{error}</p>}
     </form>
@@ -150,6 +151,18 @@ async function ConCupon({ f, searchParams }: { f: Funcion; searchParams?: Props[
     );
   }
   const usadas = datos.cupon.cantidad - datos.restantes;
+  if (f.ruletaCupon && usadas === 0) {
+    const plano = await estadoPlano(f, "publico");
+    return (
+      <div className="formulario">
+        <div className="cupon-ok" role="status">
+          <b>Cupón {c}{datos.cupon.etiqueta ? ` · ${datos.cupon.etiqueta}` : ""}</b>
+          <span>Vale por {datos.cupon.cantidad} {datos.cupon.cantidad === 1 ? "entrada gratis" : "entradas gratis"}. Las butacas se sortean con la ruleta.</span>
+        </div>
+        <Ruleta cupon={datos.cupon.codigo} cantidad={datos.cupon.cantidad} plano={plano} />
+      </div>
+    );
+  }
   if (datos.asignadas) {
     return (
       <div className="formulario">

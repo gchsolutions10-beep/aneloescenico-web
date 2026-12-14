@@ -10,19 +10,21 @@ import { leerSesion } from "@/lib/sesion";
 import { ErrorTaquilla } from "@/lib/taquilla";
 
 export async function GET(req: Request, { params }: { params: Promise<{ codigo: string }> }) {
-  const codigo = limpiarCupon(decodeURIComponent((await params).codigo));
+  const crudo = decodeURIComponent((await params).codigo).slice(0, 80);
+  const codigo = limpiarCupon(crudo);
   const s = await leerSesion();
   if (s && s.rol !== "representante") return NextResponse.redirect(new URL(`/admin/validar?c=${codigo}`, req.url));
   try {
-    const { funcion, restantes, cupon } = await leerCupon(codigo);
+    // El código o el nombre del estudiante (MauricioChavez).
+    const { funcion, restantes, cupon } = await leerCupon(crudo);
     if (restantes === 0) {
       const [o] = await db().select({ codigo: schema.ordenes.codigo }).from(schema.ordenes)
         .where(and(eq(schema.ordenes.cuponId, cupon.id), eq(schema.ordenes.estado, "pagada"))).orderBy(desc(schema.ordenes.id)).limit(1);
       if (o) return NextResponse.redirect(new URL(`/orden/${o.codigo}`, req.url));
     }
-    return NextResponse.redirect(new URL(`/funciones/${funcion.slug}?cupon=${codigo}#entradas`, req.url));
+    return NextResponse.redirect(new URL(`/funciones/${funcion.slug}?cupon=${cupon.codigo}#entradas`, req.url));
   } catch (e) {
     if (!(e instanceof ErrorTaquilla)) throw e;
-    return NextResponse.redirect(new URL(`/cupon?c=${codigo}&error=${encodeURIComponent(e.message)}`, req.url));
+    return NextResponse.redirect(new URL(`/cupon?c=${encodeURIComponent(crudo)}&error=${encodeURIComponent(e.message)}`, req.url));
   }
 }

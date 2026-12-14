@@ -60,7 +60,9 @@ async function Hoja({ params, searchParams }: Props) {
                   <p className="tc-codigo">{verCupon(c.codigo)}</p>
                   {c.usadas >= c.cantidad
                     ? <p className="tc-pasos"><b>Esta tarjeta es su entrada.</b> Preséntenla en la puerta: pueden entrar todos juntos o a medida que lleguen. Con la cámara del teléfono también ven sus entradas.</p>
-                    : <p className="tc-pasos">Escanea el QR con la cámara (o entra a <b>{web}/cupon</b>){c.butacas?.length ? "" : ", elige tus butacas"} y escribe tu nombre para recibir las entradas.</p>}
+                    : f.ruletaCupon && !c.butacas?.length
+                      ? <p className="tc-pasos">Escanea el QR con la cámara (o entra a <b>{web}/cupon</b>), escribe tu nombre y <b>gira la ruleta</b>: te tocará un grupo de butacas juntas y recibirás tus entradas.</p>
+                      : <p className="tc-pasos">Escanea el QR con la cámara (o entra a <b>{web}/cupon</b>){c.butacas?.length ? "" : ", elige tus butacas"} y escribe tu nombre para recibir las entradas.</p>}
                 </div>
                 <div className="tc-qr" dangerouslySetInnerHTML={{ __html: qrs[i] }} />
               </div>

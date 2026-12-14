@@ -1,0 +1,1 @@
+ALTER TABLE "funciones" ADD COLUMN "ruleta_cupon" boolean DEFAULT false NOT NULL;

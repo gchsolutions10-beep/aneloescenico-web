@@ -71,13 +71,21 @@ export const usuarioValido = (v: string) => /^[a-z0-9._@+-]{3,80}$/.test(v);
 export const haceHoras = (h: number) => new Date(Date.now() - h * 3600_000);
 
 /** Mensaje de WhatsApp para entregar un cupón de entradas gratis. */
-export function mensajeCupon(d: { para: string; titulo: string; cuando: string; cantidad: number; codigo: string; enlace: string; butacas?: number[]; listas?: boolean }): string {
+export function mensajeCupon(d: { para: string; titulo: string; cuando: string; cantidad: number; codigo: string; enlace: string; butacas?: number[]; listas?: boolean; ruleta?: boolean }): string {
   const saludo = d.para ? `Hola, familia de ${d.para}.` : "Hola.";
   if (d.listas) {
     return `${saludo} Les invitamos a *${d.titulo}* (${d.cuando}).\n\nSus *${d.cantidad} entradas* ya están listas${d.butacas?.length ? `, butacas *${d.butacas.join(", ")}*` : ""}. Las pueden ver aquí:\n${d.enlace}\n\nEn la puerta presenten la tarjeta del cupón o ese enlace (código *${d.codigo}*). Pueden entrar todos juntos o a medida que lleguen.\nA-Nelo Escénico`;
+  }
+  if (d.ruleta && !d.butacas?.length) {
+    return `${saludo} Les invitamos a *${d.titulo}* (${d.cuando}).\n\nEste cupón vale por *${d.cantidad} ${d.cantidad === 1 ? "entrada gratis" : "entradas gratis"}*. Las butacas se sortean con una *ruleta*: entren aquí, escriban su nombre y giren. Les tocará un grupo de butacas juntas al azar y recibirán las entradas con código QR:\n${d.enlace}\n\nCódigo del cupón: *${d.codigo}*\nA-Nelo Escénico`;
   }
   const pasos = d.butacas?.length
     ? `Sus butacas son: *${d.butacas.join(", ")}*. Entren aquí y escriban su nombre para recibir las entradas con código QR:`
     : "Entren aquí, elijan sus butacas y escriban su nombre para recibir las entradas con código QR:";
   return `${saludo} Les invitamos a *${d.titulo}* (${d.cuando}).\n\nEste cupón vale por *${d.cantidad} ${d.cantidad === 1 ? "entrada gratis" : "entradas gratis"}*. ${pasos}\n${d.enlace}\n\nCódigo del cupón: *${d.codigo}*\nA-Nelo Escénico`;
+}
+
+/** Mensaje para el grupo de WhatsApp de las familias: cada una busca su cupón con el nombre del estudiante. */
+export function mensajeRuleta(d: { titulo: string; cuando: string; enlace: string; ejemplo: string }): string {
+  return `Hola, familias. Les invitamos a *${d.titulo}* (${d.cuando}). Las entradas son gratis y las butacas se sortean con una *ruleta*.\n\n1. Entren aquí: ${d.enlace}\n2. Escriban el nombre del estudiante *pegado*, así: *${d.ejemplo}*\n3. Escriban su nombre y giren la ruleta: les tocará un grupo de butacas juntas al azar, y recibirán sus entradas con código QR.\n\nSi no encuentran su cupón, escríbannos y les enviamos su código.\nA-Nelo Escénico`;
 }

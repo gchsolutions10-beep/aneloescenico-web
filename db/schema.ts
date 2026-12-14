@@ -87,6 +87,8 @@ export const funciones = pgTable("funciones", {
   plano: text("plano"),
   /** Función gratis: solo se entra con un cupón (ver tabla cupones). Nadie puede comprar. */
   soloCupon: boolean("solo_cupon").notNull().default(false),
+  /** Con cupones: la familia gira una ruleta al canjear y el sistema le sortea un grupo de butacas juntas. */
+  ruletaCupon: boolean("ruleta_cupon").notNull().default(false),
   creadoEl,
 });
 

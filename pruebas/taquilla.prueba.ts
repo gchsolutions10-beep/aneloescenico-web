@@ -440,7 +440,7 @@ async function main() {
       assert.deepEqual([tras.get(x.id), tras.get(y.id)], [y.butacas, x.butacas]);
       assert.equal((await db().select().from(butacas).where(and(eq(butacas.funcionId, fs.id), eq(butacas.numero, y.butacas![0]))))[0].reserva, `Cupón ${cup.verCupon(x.codigo)}`);
       await falla(cup.intercambiarCupones(fs.id, x.codigo, z.codigo), /misma cantidad/);
-      await falla(cup.asignarButacasCupon(fs.id, x.codigo, [1, 2, 3, 4]), /no están libres/);
+      await falla(cup.asignarButacasCupon(fs.id, x.codigo, z.butacas!.slice(0, 4)), /no están libres/);
       await cup.deshacerSorteo(fs.id);
       assert.deepEqual(await cup.asignarButacasCupon(fs.id, x.codigo, [1, 2, 5, 6]), [1, 2, 5, 6]);
       assert.deepEqual(await cup.asignarButacasCupon(fs.id, x.codigo, [5, 6, 9, 10]), [5, 6, 9, 10]);
@@ -486,6 +486,77 @@ async function main() {
     await t.eliminarFuncion(fs.id);
   }
   assert.equal((await db().select().from(schema.cupones).where(eq(schema.cupones.funcionId, fc.id))).length, 0, "al borrar la función se van sus cupones");
+
+  // Numeración especial: sillas agregadas al final, las demás con su número de siempre
+  {
+    const [fn] = await db().insert(funciones).values({ slug: `prueba-numeracion-${Date.now()}`, titulo: "Numeración", estado: "a_la_venta", fechaHora: new Date(Date.now() + 86400_000) }).returning();
+    await t.crearPlano(fn.id, sala.id);
+    const antes = new Map((await db().select().from(butacas).where(eq(butacas.funcionId, fn.id))).map((b) => [b.id, b.numero]));
+    await t.reservarButacas(fn.id, [60], "Prensa");
+    assert.deepEqual(await t.numerarAlFinal(fn.id, [5, 50, 100]), { total: 184, alFinal: 3 });
+    const tras = new Map((await db().select().from(butacas).where(eq(butacas.funcionId, fn.id))).map((b) => [b.id, b]));
+    const nuevo = (viejo: number) => tras.get([...antes].find(([, n]) => n === viejo)![0])!;
+    assert.deepEqual([nuevo(5).numero, nuevo(50).numero, nuevo(100).numero], [182, 183, 184], "las agregadas van al final");
+    assert.deepEqual([nuevo(4).numero, nuevo(6).numero, nuevo(51).numero, nuevo(184).numero], [4, 5, 49, 181], "las demás quedan seguidas");
+    assert.equal(nuevo(60).reserva, "Prensa", "la reserva sigue en su silla");
+    await t.numerarAlFinal(fn.id, []);
+    assert.ok([...antes].every(([id, n]) => tras.get(id) && n === antes.get(id)) && (await db().select().from(butacas).where(eq(butacas.funcionId, fn.id))).every((b) => b.numero === antes.get(b.id)), "vuelve a la numeración seguida");
+    await t.venderEnTaquilla({ funcionId: fn.id, numeros: [1], nombre: "Ana", telefono: "", metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: true, tasa: 900 });
+    await falla(t.numerarAlFinal(fn.id, [5]), /solo se cambia antes/);
+    await t.eliminarFuncion(fn.id);
+  }
+  paso("numeración especial: sillas agregadas al final sin cambiar el número de las demás");
+
+  // Ruleta al canjear: cada familia gira y recibe un grupo junto al azar; reservas intactas; una sola vez
+  {
+    const [fr] = await db().insert(funciones).values({ slug: `prueba-ruleta-${Date.now()}`, titulo: "Ruleta", estado: "a_la_venta", fechaHora: new Date(Date.now() + 86400_000) }).returning();
+    await t.crearPlano(fr.id, sala.id); await cup.soloConCupon(fr.id, true);
+    await cup.generarCupones(fr.id, [{ cupones: 37, entradas: 4 }, { cupones: 3, entradas: 6 }, { cupones: 2, entradas: 5 }]);
+    await cup.sortearButacas(fr.id);
+    const prensa = [49, 50, 51, 52];
+    assert.equal(await cup.usarRuleta(fr.id, true), 42, "al activar la ruleta se deshace el sorteo previo");
+    await t.reservarButacas(fr.id, prensa, "Prensa");
+    const cs = await cup.cuponesDe(fr.id);
+    await cup.etiquetarCupon(cs[0].id, "Mauricio Chávez"); await cup.etiquetarCupon(cs[1].id, "Ana Pérez"); await cup.etiquetarCupon(cs[2].id, "Ana Perez");
+    assert.equal(await cup.resolverCupon("MauricioChavez"), cs[0].codigo, "se encuentra por el nombre pegado");
+    assert.equal((await cup.leerCupon("mauricio chavez", fr.id)).cupon.id, cs[0].id);
+    await falla(cup.resolverCupon("AnaPerez"), /más de un cupón/);
+    await falla(cup.canjearCupon({ codigo: cs[3].codigo, numeros: [100, 101, 102, 103], nombre: "Elige Sola", telefono: "" }), /ruleta/);
+    await falla(cup.girarRuleta({ codigo: cs[3].codigo, nombre: "A", telefono: "" }), /nombre/);
+    // 42 familias giran (de a 8 al mismo tiempo): nadie comparte butaca ni toca la prensa.
+    const giros: { orden: string; butacas: number[] }[] = [];
+    for (let i = 0; i < cs.length; i += 8) giros.push(...await Promise.all(cs.slice(i, i + 8).map((c, k) => cup.girarRuleta({ codigo: c.codigo, nombre: `Familia ${i + k}`, telefono: "" }))));
+    const todas = giros.flatMap((g) => g.butacas);
+    assert.equal(new Set(todas).size, 176, "176 butacas distintas para 42 cupones (con 4 de prensa y 4 de sobra)");
+    assert.ok(!todas.some((n) => prensa.includes(n)), "la ruleta no toca las reservadas");
+    const geo = new Map((await db().select().from(butacas).where(eq(butacas.funcionId, fr.id))).map((b) => [b.numero, b]));
+    for (const c of await db().select().from(schema.cupones).where(eq(schema.cupones.funcionId, fr.id))) {
+      const bs = c.butacas!.map((n) => geo.get(n)!);
+      assert.equal(new Set(bs.map((b) => b.bloque)).size, 1, `ruleta: cupón de ${c.cantidad} sin cruzar el pasillo`);
+      if (c.cantidad > 4) assert.equal(bs[0].bloque, "Lado central", "los grandes al centro");
+      for (let k = 1; k < bs.length; k++) {
+        const a0 = bs[k - 1], b0 = bs[k];
+        assert.ok((a0.fila === b0.fila && Math.abs(a0.pos - b0.pos) === 1) || (Math.abs(a0.fila - b0.fila) === 1 && Math.abs(a0.pos - b0.pos) <= 1), `ruleta: ${a0.numero} y ${b0.numero} juntas`);
+      }
+    }
+    await falla(cup.girarRuleta({ codigo: cs[0].codigo, nombre: "Otra Vez", telefono: "" }), /ya se usó/);
+    // Mover a mano un cupón que ya giró: mismas entradas (mismo QR), butacas nuevas
+    const c0 = (await cup.cuponesDe(fr.id)).find((c) => c.id === cs[0].id)!;
+    const libres = (await db().select().from(butacas).where(and(eq(butacas.funcionId, fr.id), eq(butacas.estado, "libre")))).map((b) => b.numero);
+    const codigosAntes = (await db().select().from(entradas).innerJoin(schema.ordenes, eq(entradas.ordenId, schema.ordenes.id)).where(eq(schema.ordenes.cuponId, c0.id))).map((x) => x.entradas.codigo).sort();
+    const destino = [...prensa.slice(0, 2), ...libres.slice(0, c0.cantidad - 2)];
+    const ajena = (await cup.cuponesDe(fr.id)).find((c) => c.id === cs[1].id)!.butacas![0];
+    await falla(cup.moverEntradasCupon(fr.id, c0.codigo, [ajena, ...destino.slice(1)]), /no está libre/);
+    assert.deepEqual(await cup.moverEntradasCupon(fr.id, cup.verCupon(c0.codigo), destino), [...destino].sort((x, y) => x - y));
+    const e0 = await db().select().from(entradas).innerJoin(schema.ordenes, eq(entradas.ordenId, schema.ordenes.id)).where(eq(schema.ordenes.cuponId, c0.id));
+    assert.deepEqual(e0.map((x) => x.entradas.codigo).sort(), codigosAntes, "el QR sigue siendo el mismo");
+    assert.deepEqual(e0.map((x) => x.entradas.numero).sort((x, y) => x - y), [...destino].sort((x, y) => x - y));
+    assert.deepEqual(e0[0].ordenes.detalle.map((d) => d.numero), [...destino].sort((x, y) => x - y), "la compra dice las butacas nuevas");
+    for (const n of c0.butacas!) assert.equal(await estadoDe(fr.id, n), "libre", "las que deja quedan libres");
+    for (const n of destino) assert.equal(await estadoDe(fr.id, n), "vendida");
+    await t.eliminarFuncion(fr.id);
+  }
+  paso("ruleta: al azar, juntas, sin tocar reservas, de a una aunque giren a la vez, una sola vez, por nombre y movible a mano");
   paso("función gratis: 44 cupones = 184 butacas, nombre obligatorio, tope por cupón aun en simultáneo, anulado no sirve, cierre como invitación, sorteo de butacas");
 
   // Diseño de la entrada

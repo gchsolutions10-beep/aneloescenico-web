@@ -12,7 +12,7 @@ import SubirImagen from "@/components/SubirImagen";
 import { db, schema } from "@/db";
 import { CopiarLista, GenerarCupones } from "@/components/panel/Cupones";
 import MapaSorteo from "@/components/panel/MapaSorteo";
-import { accionCupon, accionNombrarCupones, accionSorteo, accionReservar, accionBorrarActor, accionCrearPlano, accionGuardarActor, accionGuardarVenta, accionSoloCupon } from "@/lib/acciones-taquilla";
+import { accionCupon, accionEmitirCupones, accionNombrarCupones, accionSorteo, accionReservar, accionBorrarActor, accionCrearPlano, accionGuardarActor, accionGuardarVenta, accionSoloCupon } from "@/lib/acciones-taquilla";
 import { urlBase } from "@/lib/correo";
 import { cuponesDe, verCupon } from "@/lib/cupones";
 import { getConfig } from "@/lib/datos";
@@ -229,7 +229,7 @@ async function TabCupones({ f, plano, q }: { f: FuncionFila; plano: Awaited<Retu
   const base = `/admin/funciones/${f.id}`;
   const cuando = f.fechaHora ? `${fechaLarga(f.fechaHora)}, ${hora(f.fechaHora)}` : "fecha por anunciar";
   const enlace = (c: string) => `${urlBase()}/cupon/${c}`;
-  const mensaje = (c: (typeof lista)[number]) => mensajeCupon({ para: c.etiqueta, titulo: f.titulo, cuando, cantidad: c.cantidad, codigo: verCupon(c.codigo), enlace: enlace(c.codigo), butacas: c.butacas ?? undefined });
+  const mensaje = (c: (typeof lista)[number]) => mensajeCupon({ para: c.etiqueta, titulo: f.titulo, cuando, cantidad: c.cantidad, codigo: verCupon(c.codigo), enlace: enlace(c.codigo), butacas: c.butacas ?? undefined, listas: c.usadas >= c.cantidad });
   const sorteados = activos.filter((c) => c.butacas?.length).length;
   const porSortear = activos.filter((c) => !c.butacas?.length && c.usadas === 0).length;
   const todo = activos.map((c, i) => `— Cupón ${i + 1} de ${activos.length}${c.etiqueta ? ` (${c.etiqueta})` : ""} —\n${mensaje(c)}`).join("\n\n");
@@ -311,6 +311,22 @@ async function TabCupones({ f, plano, q }: { f: FuncionFila; plano: Awaited<Retu
         </section>
       )}
 
+      {sorteados > 0 && (
+        <section className="panel">
+          <div className="cab">
+            <div>
+              <h2>Entradas listas sin que entren a la página (opcional)</h2>
+              <p className="tenue" style={{ fontSize: 13, marginTop: 3, maxWidth: "72ch" }}>Con las butacas sorteadas y los nombres puestos, puedes emitir ya las entradas de todos los cupones. Así <b>la tarjeta del cupón es la entrada</b>: en la puerta se escanea su QR y aparece el grupo completo, para dar entrada a los que llegaron y luego al resto. La familia no tiene que hacer nada. Hazlo después de revisar el sorteo y los nombres.</p>
+            </div>
+            <form action={accionEmitirCupones} className="acciones">
+              <input type="hidden" name="id" value={f.id} />
+              {activos.some((c) => c.butacas?.length && c.usadas < c.cantidad) && <button className="btn" name="accion" value="emitir">Emitir las entradas de todos los cupones</button>}
+              {activos.some((c) => c.butacas?.length && c.usadas > 0) && <button className="btn sec" name="accion" value="deshacer" title="Solo cupones sorteados cuyas entradas nadie ha usado en la puerta.">Deshacer la emisión</button>}
+            </form>
+          </div>
+        </section>
+      )}
+
       {activos.length > 0 && (
         <section className="panel">
           <div className="cab">
@@ -355,7 +371,7 @@ async function TabCupones({ f, plano, q }: { f: FuncionFila; plano: Awaited<Retu
                   <td>{c.nombres.length ? c.nombres.join(", ") : <span className="tenue">—</span>}</td>
                   <td>
                     <div className="acciones" style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}>
-                      {!c.anuladoEl && c.usadas < c.cantidad && <a className="btn sec mini" href={enlaceWhatsApp("", mensaje(c))} target="_blank" rel="noreferrer">WhatsApp</a>}
+                      {!c.anuladoEl && (c.usadas < c.cantidad || c.butacas?.length) && <a className="btn sec mini" href={enlaceWhatsApp("", mensaje(c))} target="_blank" rel="noreferrer">WhatsApp</a>}
                       <form action={accionCupon}>
                         <input type="hidden" name="id" value={f.id} /><input type="hidden" name="cupon" value={c.id} />
                         {c.anuladoEl ? <button className="btn sec mini" name="accion" value="reactivar">Reactivar</button>

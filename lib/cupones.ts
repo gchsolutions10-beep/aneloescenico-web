@@ -359,3 +359,42 @@ export async function nombrarCupones(funcionId: number, filas: FilaLista[], solo
     return filas.length;
   });
 }
+
+// ---------- Entradas emitidas directamente (la tarjeta del cupón es la entrada) ----------
+
+/**
+ * Emite de una vez las entradas de todos los cupones con butacas sorteadas, a nombre de quien
+ * diga el cupón. Así nadie tiene que entrar a la página: la tarjeta del cupón se escanea en la
+ * puerta y deja pasar al grupo. Devuelve cuántos cupones se emitieron y cuáles no se pudieron.
+ */
+export async function emitirCupones(funcionId: number): Promise<{ emitidos: number; sinButacas: number; errores: string[] }> {
+  const lista = await cuponesDe(funcionId);
+  let emitidos = 0, sinButacas = 0;
+  const errores: string[] = [];
+  for (const c of lista.filter((x) => !x.anuladoEl && x.usadas < x.cantidad)) {
+    if (!c.butacas?.length) { sinButacas++; continue; }
+    const nombre = c.etiqueta.trim().length >= 3 ? c.etiqueta.trim() : `Cupón ${verCupon(c.codigo)}`;
+    try { await canjearCupon({ codigo: c.codigo, numeros: [], nombre, telefono: "" }); emitidos++; } catch (e) {
+      if (e instanceof ErrorTaquilla) errores.push(`${verCupon(c.codigo)}: ${e.message}`); else throw e;
+    }
+  }
+  return { emitidos, sinButacas, errores };
+}
+
+/**
+ * Deshace la emisión directa: borra las entradas de cupones sorteados que nadie ha usado en la
+ * puerta y devuelve sus butacas a la reserva del cupón (para repetir el sorteo o corregir nombres).
+ */
+export async function deshacerEmision(funcionId: number): Promise<number> {
+  return db().transaction(async (tx) => {
+    const os = await tx.select({ o: ordenes, c: cupones }).from(ordenes).innerJoin(cupones, eq(ordenes.cuponId, cupones.id))
+      .where(and(eq(ordenes.funcionId, funcionId), eq(ordenes.canal, "cupon"), eq(ordenes.estado, "pagada"), sql`${cupones.butacas} IS NOT NULL`,
+        sql`NOT EXISTS (SELECT 1 FROM entradas e WHERE e.orden_id = ${ordenes.id} AND e.usada_el IS NOT NULL)`)).for("update");
+    for (const { o, c } of os) {
+      await tx.update(butacas).set({ estado: "bloqueada", reserva: reservaDe(c), ordenId: null })
+        .where(and(eq(butacas.funcionId, funcionId), eq(butacas.ordenId, o.id), eq(butacas.estado, "vendida")));
+      await tx.delete(ordenes).where(eq(ordenes.id, o.id));
+    }
+    return os.length;
+  });
+}

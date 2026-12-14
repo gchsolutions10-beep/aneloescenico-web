@@ -23,7 +23,8 @@ async function Hoja({ params, searchParams }: Props) {
   const q = await searchParams;
   const [todos, config] = await Promise.all([cuponesDe(id), getConfig()]);
   // Por defecto solo los que aún tienen entradas por elegir; con ?todos=1, también los usados.
-  const lista = todos.filter((c) => !c.anuladoEl && (q.todos === "1" || c.usadas < c.cantidad));
+  // Los cupones con butacas sorteadas siempre (su tarjeta puede ser la entrada); los demás, mientras tengan entradas por elegir.
+  const lista = todos.filter((c) => !c.anuladoEl && (q.todos === "1" || c.usadas < c.cantidad || Boolean(c.butacas?.length)));
   const web = urlBase().replace(/^https?:\/\//, "");
   const qrs = await Promise.all(lista.map((c) => svgQr(`${urlBase()}/cupon/${c.codigo}`, { colorQr: "#1d1517", colorQrFondo: "#ffffff", logoEnQr: false })));
   const cuando = f.fechaHora ? `${fechaLarga(f.fechaHora).replace(/^./, (l) => l.toUpperCase())} · ${hora(f.fechaHora)}` : "Fecha por anunciar";
@@ -40,7 +41,7 @@ async function Hoja({ params, searchParams }: Props) {
             <Link className="btn sec" href={`/admin/funciones/${id}?tab=cupones`}>Volver</Link>
           </div>
         </div>
-        {q.todos !== "1" && todos.some((c) => !c.anuladoEl && c.usadas >= c.cantidad) && <p className="tenue" style={{ fontSize: 13, margin: 0 }}>No se incluyen los cupones ya usados por completo. <Link href={`?todos=1`}>Incluirlos</Link></p>}
+        {q.todos !== "1" && todos.some((c) => !c.anuladoEl && c.usadas >= c.cantidad && !c.butacas?.length) && <p className="tenue" style={{ fontSize: 13, margin: 0 }}>No se incluyen los cupones ya usados por completo. <Link href={`?todos=1`}>Incluirlos</Link></p>}
       </section>
       {lista.length === 0 ? <div className="vacio"><p>No hay cupones para imprimir.</p></div> : (
         <div className="hoja-cupones">
@@ -57,7 +58,9 @@ async function Hoja({ params, searchParams }: Props) {
                   {c.etiqueta && <p className="tc-para">Para: {c.etiqueta}</p>}
                   {c.butacas?.length ? <p className="tc-para">Butacas: {c.butacas.join(", ")}</p> : null}
                   <p className="tc-codigo">{verCupon(c.codigo)}</p>
-                  <p className="tc-pasos">Escanea el QR con la cámara (o entra a <b>{web}/cupon</b>){c.butacas?.length ? "" : ", elige tus butacas"} y escribe tu nombre para recibir las entradas.</p>
+                  {c.usadas >= c.cantidad
+                    ? <p className="tc-pasos"><b>Esta tarjeta es su entrada.</b> Preséntenla en la puerta: pueden entrar todos juntos o a medida que lleguen. Con la cámara del teléfono también ven sus entradas.</p>
+                    : <p className="tc-pasos">Escanea el QR con la cámara (o entra a <b>{web}/cupon</b>){c.butacas?.length ? "" : ", elige tus butacas"} y escribe tu nombre para recibir las entradas.</p>}
                 </div>
                 <div className="tc-qr" dangerouslySetInnerHTML={{ __html: qrs[i] }} />
               </div>

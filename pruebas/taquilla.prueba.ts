@@ -441,6 +441,27 @@ async function main() {
       const nombrados = await cup.cuponesDe(fs.id);
       assert.equal(new Set(nombrados.map((c) => c.etiqueta)).size, 44, "cada estudiante en un cupón distinto");
       assert.ok(nombrados.every((c) => (c.etiqueta.startsWith("Grande") ? 6 : c.etiqueta.startsWith("Mediano") ? 5 : 4) === c.cantidad), "cada nombre en un cupón de su cantidad");
+      // Emitir todo: la tarjeta del cupón es la entrada y la puerta la acepta como un grupo
+      const em = await cup.emitirCupones(fs.id);
+      assert.deepEqual([em.emitidos, em.errores.length], [44, 0]);
+      const c4 = (await cup.cuponesDe(fs.id)).find((c) => c.cantidad === 4)!;
+      assert.equal(c4.usadas, 4); assert.ok(c4.nombres[0].startsWith("Estudiante") || c4.nombres[0].startsWith("Ana"));
+      await db().update(funciones).set({ fechaHora: new Date() }).where(eq(funciones.id, fs.id)); // hoy, para la puerta
+      const pc = await puerta.consultar(`https://x/cupon/${c4.codigo}`);
+      assert.equal(pc.resultado, "ok");
+      if (pc.resultado === "ok") {
+        assert.equal(pc.hermanas.length, 4, "el cupón muestra su grupo completo");
+        const dos = pc.hermanas.slice(0, 2).map((h) => h.codigo);
+        await puerta.mover(cup.verCupon(c4.codigo), "entrar", admin, false, dos);
+        const tras = await puerta.consultar(c4.codigo);
+        assert.ok(tras.resultado === "ok" && tras.hermanas.filter((h) => h.estado === "dentro").length === 2, "entran 2 y quedan 2");
+        await puerta.mover(c4.codigo, "entrar", admin, true);
+        const fin = await puerta.consultar(c4.codigo);
+        assert.ok(fin.resultado === "ok" && fin.hermanas.every((h) => h.estado === "dentro"), "luego el resto con la misma tarjeta");
+      }
+      assert.equal(await cup.deshacerEmision(fs.id), 43, "deshacer no toca el cupón que ya entró");
+      assert.equal((await cup.cuponesDe(fs.id)).filter((c) => c.usadas === 0).length, 43);
+      assert.equal((await cup.emitirCupones(fs.id)).emitidos, 43, "se puede volver a emitir");
     }
     await t.eliminarFuncion(fs.id);
   }

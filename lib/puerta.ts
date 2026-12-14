@@ -30,8 +30,9 @@ export type Consulta =
 
 const VALIDAS = ["pagada"];
 export const limpiarCodigo = (c: string) => {
-  // El QR trae el enlace completo (…/admin/validar?c=CODIGO); también se acepta el código suelto.
-  const m = /[?&]c=([A-Za-z0-9-]+)/.exec(c);
+  // El QR trae el enlace completo (…/admin/validar?c=CODIGO o, en la tarjeta de un cupón,
+  // …/cupon/CODIGO); también se acepta el código suelto.
+  const m = /[?&]c=([A-Za-z0-9-]+)/.exec(c) ?? /\/cupon\/([A-Za-z0-9-]+)/.exec(c);
   return (m ? m[1] : c).toUpperCase().replace(/[^A-Z0-9]/g, "");
 };
 const dia = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Caracas" }).format(d);
@@ -49,8 +50,23 @@ const ficha = (e: typeof entradas.$inferSelect, estadoOrden: string): FichaEntra
 });
 
 /** Todo lo que la persona de la puerta necesita ver de una entrada. */
+/**
+ * La tarjeta de un cupón sirve de entrada: su código lleva a una de las entradas emitidas con él
+ * (primero las que faltan por entrar), y desde ahí la puerta muestra el grupo completo.
+ */
+async function deCupon(codigo: string): Promise<string> {
+  if (codigo.length !== 6) return codigo;
+  const [ya] = await db().select({ id: entradas.id }).from(entradas).where(eq(entradas.codigo, codigo));
+  if (ya) return codigo;
+  const [e] = await db().select({ codigo: entradas.codigo }).from(entradas)
+    .innerJoin(ordenes, eq(entradas.ordenId, ordenes.id)).innerJoin(schema.cupones, eq(ordenes.cuponId, schema.cupones.id))
+    .where(and(eq(schema.cupones.codigo, codigo), eq(ordenes.estado, "pagada"), isNull(entradas.anuladaEl)))
+    .orderBy(sql`${entradas.usadaEl} IS NOT NULL`, asc(entradas.numero)).limit(1);
+  return e?.codigo ?? codigo;
+}
+
 export async function consultar(codigoCrudo: string): Promise<Consulta> {
-  const codigo = limpiarCodigo(codigoCrudo);
+  const codigo = await deCupon(limpiarCodigo(codigoCrudo));
   if (!codigo) return { resultado: "inexistente", codigo };
   const [f] = await db().select({ e: entradas, fn: funciones, o: ordenes }).from(entradas)
     .innerJoin(funciones, eq(entradas.funcionId, funciones.id)).innerJoin(ordenes, eq(entradas.ordenId, ordenes.id))
@@ -120,7 +136,7 @@ async function moverUna(codigo: string, movida: Movida, usuarioId: number): Prom
  * compra: un código ajeno se ignora). Solo se mueven las que están en el estado que corresponde.
  */
 export async function mover(codigoCrudo: string, movida: Movida, usuarioId: number, todas = false, elegidas?: string[]): Promise<Consulta> {
-  const codigo = limpiarCodigo(codigoCrudo);
+  const codigo = await deCupon(limpiarCodigo(codigoCrudo));
   let hecho: { ok: boolean; mensaje: string };
   if (todas || elegidas) {
     const antes = await consultar(codigo);

@@ -516,3 +516,22 @@ export async function accionNombrarCupones(f: FormData) {
   }
   redirect(destino);
 }
+
+export async function accionEmitirCupones(f: FormData) {
+  await exigirAdmin();
+  const { emitirCupones, deshacerEmision } = await import("./cupones");
+  const id = entero(f, "id");
+  const base = `/admin/funciones/${id}?tab=cupones`;
+  let texto: string;
+  if (txt(f, "accion") === "deshacer") {
+    const n = await deshacerEmision(id);
+    texto = `Listo: se quitaron las entradas de ${n} ${n === 1 ? "cupón" : "cupones"}; sus butacas siguen reservadas para ellos.`;
+  } else {
+    const r = await emitirCupones(id);
+    texto = `Listo: ${r.emitidos} ${r.emitidos === 1 ? "cupón tiene" : "cupones tienen"} sus entradas. La tarjeta de cada cupón ya sirve para entrar.`
+      + (r.sinButacas ? ` ${r.sinButacas} sin butacas sorteadas quedaron igual (esas familias eligen en la página).` : "")
+      + (r.errores.length ? ` No se pudo: ${r.errores.slice(0, 3).join("; ")}.` : "");
+  }
+  updateTag("cupos");
+  redirect(`${base}&ok=${Date.now()}&cambio=${encodeURIComponent(texto)}`);
+}

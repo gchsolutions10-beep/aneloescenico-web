@@ -9,7 +9,7 @@ import type { Estado } from "./acciones";
 import { COBROS_INICIAL, getConfig, type Cobros } from "./datos";
 import { limpiarArchivos } from "./archivos";
 import { DISENO_INICIAL, normalizar, problemaQr } from "./diseno-entrada";
-import { consultar, deshacerIngresosDeOtroDia, mover, type Consulta, type Movida } from "./puerta";
+import { buscarEnPuerta, consultar, deshacerIngresosDeOtroDia, mover, type Busqueda, type Consulta, type Movida } from "./puerta";
 import { exigirAdmin, exigirEquipo, exigirMaster } from "./sesion";
 import * as t from "./taquilla";
 import { actualizarTasa, getTasa } from "./tasa";
@@ -202,6 +202,12 @@ export async function accionAnularEntradas(f: FormData) {
 export async function consultarEntrada(codigo: string): Promise<Consulta> {
   await exigirEquipo();
   return consultar(String(codigo ?? ""));
+}
+
+/** Puerta sin QR: busca por código, número de butaca, nombre o teléfono en las funciones de hoy. */
+export async function buscarEnLaPuerta(texto: string): Promise<Busqueda> {
+  await exigirEquipo();
+  return buscarEnPuerta(String(texto ?? ""));
 }
 
 /** Puerta: dar entrada, registrar salida temporal o (solo administradores) deshacer un ingreso. */

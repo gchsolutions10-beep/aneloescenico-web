@@ -101,7 +101,9 @@ function FichaButaca({ funcionId, numero, cerrar }: { funcionId: number; numero:
               {info.estado === "apartada" && o.venceEl && <span className="tenue">Apartada hasta las {horaCorta(o.venceEl)}</span>}
               <span className="fb-acciones">
                 <a href={`/orden/${o.codigo}`} target="_blank" rel="noreferrer">Ver la compra ↗</a>
-                {e && <a href={`/admin/validar?c=${e.codigo}`}>Abrir en la puerta</a>}
+                {e && o.estado === "pagada" && (!e.entro || e.fuera
+                  ? <a className="fb-entrar" href={`/admin/validar?c=${e.codigo}&sinqr=1`}>{e.fuera ? "Volver a entrar sin QR" : "Dar entrada sin QR"} →</a>
+                  : <a href={`/admin/validar?c=${e.codigo}`}>Abrir en la puerta</a>)}
               </span>
             </>
           )}

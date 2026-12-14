@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { consultarEntrada, moverEntrada } from "@/lib/acciones-taquilla";
-import type { Consulta, EstadoPuerta, Movida } from "@/lib/puerta";
+import { buscarEnLaPuerta, consultarEntrada, moverEntrada } from "@/lib/acciones-taquilla";
+import type { Busqueda, Consulta, EstadoPuerta, Movida } from "@/lib/puerta";
 
 type Modo = "preguntar" | "entrada" | "salida";
 const MODOS: [Modo, string, string][] = [
@@ -27,14 +27,21 @@ function pitar(ok: boolean) {
   } catch { /* sin sonido */ }
 }
 
-export default function Puerta({ inicial, puedeDeshacer }: { inicial: Consulta | null; puedeDeshacer: boolean }) {
+export default function Puerta({ inicial, puedeDeshacer, sinQRInicial = false }: { inicial: Consulta | null; puedeDeshacer: boolean; sinQRInicial?: boolean }) {
   const [r, setR] = useState<Consulta | null>(inicial);
+  // Se abrió sin escanear el QR (por butaca, nombre o teléfono): hay que pedir identificación.
+  const [sinQR, setSinQR] = useState(sinQRInicial && inicial?.resultado === "ok");
+  const [lista, setLista] = useState<Extract<Busqueda, { tipo: "lista" }> | null>(null);
   const [modo, setModo] = useState<Modo>("preguntar");
   const [camara, setCamara] = useState<"apagada" | "leyendo" | "pausa" | "error">("apagada");
   const [errorCam, setErrorCam] = useState("");
   const [codigo, setCodigo] = useState("");
   const [ocupado, empezar] = useTransition();
   const video = useRef<HTMLVideoElement>(null);
+  const resultado = useRef<HTMLElement>(null);
+  // En el teléfono la ficha queda debajo de la cámara: al abrirla sin escanear, se baja hasta ella.
+  const mostrar = () => setTimeout(() => resultado.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  useEffect(() => { if (inicial) resultado.current?.scrollIntoView({ block: "start" }); }, [inicial]);
   const flujo = useRef<MediaStream | null>(null);
   const ultimo = useRef({ c: "", t: 0 });
   const modoRef = useRef(modo);
@@ -59,6 +66,7 @@ export default function Puerta({ inicial, puedeDeshacer }: { inicial: Consulta |
       }
       const ok = res.resultado === "ok" && res.entrada.estado !== "anulada" && (res.hecho ? res.hecho.ok : true);
       pitar(ok);
+      setSinQR(false); setLista(null);
       setR(res);
       // En los modos rápidos la cámara sigue leyendo sola después de un momento.
       if (desdeCamara && m !== "preguntar") setTimeout(() => setCamara((c) => (c === "pausa" ? "leyendo" : c)), ok ? 1500 : 3000);
@@ -129,7 +137,21 @@ export default function Puerta({ inicial, puedeDeshacer }: { inicial: Consulta |
       setR(res);
     });
   };
-  const siguiente = () => { setR(null); setCodigo(""); if (flujo.current) setCamara("leyendo"); };
+  const siguiente = () => { setR(null); setLista(null); setSinQR(false); setCodigo(""); if (flujo.current) setCamara("leyendo"); };
+  // Escrito a mano: código impreso, número de butaca, nombre o teléfono.
+  const buscar = (texto: string) => empezar(async () => {
+    const b = await buscarEnLaPuerta(texto);
+    if (b.tipo === "consulta") {
+      pitar(b.consulta.resultado === "ok" && b.consulta.entrada.estado !== "anulada");
+      setLista(null); setSinQR(b.sinQR); setR(b.consulta);
+    } else { setR(null); setLista(b); }
+    mostrar();
+  });
+  const abrir = (c: string) => empezar(async () => {
+    const res = await consultarEntrada(c);
+    setSinQR(true); setR(res);
+    mostrar();
+  });
 
   return (
     <div className="puerta">
@@ -157,17 +179,36 @@ export default function Puerta({ inicial, puedeDeshacer }: { inicial: Consulta |
           {camara === "pausa" && <button type="button" className="btn" onClick={siguiente}>Escanear siguiente</button>}
           {(camara === "leyendo" || camara === "pausa") && <button type="button" className="btn sec" onClick={apagar}>Apagar cámara</button>}
         </div>
-        <form className="puerta-manual" onSubmit={(e) => { e.preventDefault(); if (codigo.trim()) procesar(codigo, false); }}>
-          <label htmlFor="v-c">¿No lee el QR? Escribe el código impreso debajo</label>
+        <form className="puerta-manual" onSubmit={(e) => { e.preventDefault(); if (codigo.trim()) buscar(codigo); }}>
+          <label htmlFor="v-c">¿Sin QR? Busca por código, número de butaca, nombre o teléfono</label>
           <div>
-            <input id="v-c" value={codigo} onChange={(e) => setCodigo(e.target.value)} autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="Ej. 7KQ2M9XW" />
+            <input id="v-c" value={codigo} onChange={(e) => setCodigo(e.target.value)} autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="Ej. 7KQ2M9XW, 53 o Gustavo Chávez" />
             <button className="btn sec" disabled={ocupado}>Buscar</button>
           </div>
         </form>
       </section>
 
-      <section className="puerta-resultado" aria-live="polite">
-        {!r ? (
+      <section ref={resultado} className="puerta-resultado" aria-live="polite" style={{ scrollMarginTop: 80 }}>
+        {!r && lista ? (
+          <div className="panel puerta-lista">
+            <p className={lista.hallazgos.length ? "tenue" : "nota aviso"} role="status">{lista.mensaje}</p>
+            {lista.hallazgos.length > 0 && (
+              <ul>
+                {lista.hallazgos.map((h) => (
+                  <li key={h.ordenCodigo}>
+                    <button type="button" disabled={ocupado || h.estado !== "pagada" || !h.codigo} onClick={() => abrir(h.codigo)}>
+                      <b>{h.nombre || "Sin nombre"}</b>
+                      <span>{h.butacas.length === 1 ? "Butaca" : "Butacas"} {h.butacas.join(", ")}{h.butacas.length > 1 ? ` · ${h.entraron} de ${h.butacas.length} adentro` : h.entraron ? " · adentro" : ""}</span>
+                      <small className="tenue">{h.funcion}{h.telefono ? ` · ${h.telefono}` : ""}</small>
+                      {h.estado !== "pagada" && <span className="pastilla oro">Pago sin confirmar: enviar a taquilla</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" className="btn sec chico" onClick={siguiente}>Cerrar</button>
+          </div>
+        ) : !r ? (
           <div className="panel vacio"><p>Escanea una entrada para ver aquí la butaca, quién la compró y qué se puede hacer.</p></div>
         ) : r.resultado === "inexistente" ? (
           <div className="panel puerta-ficha mal" role="alert">
@@ -177,14 +218,14 @@ export default function Puerta({ inicial, puedeDeshacer }: { inicial: Consulta |
             <button type="button" className="btn sec" onClick={siguiente}>Escanear siguiente</button>
           </div>
         ) : (
-          <Ficha key={`${r.entrada.codigo}-${r.hecho?.mensaje ?? ""}-${r.historial.length}`} r={r} ocupado={ocupado} puedeDeshacer={puedeDeshacer} accion={accion} siguiente={siguiente} />
+          <Ficha key={`${r.entrada.codigo}-${r.hecho?.mensaje ?? ""}-${r.historial.length}`} r={r} sinQR={sinQR} ocupado={ocupado} puedeDeshacer={puedeDeshacer} accion={accion} siguiente={siguiente} />
         )}
       </section>
     </div>
   );
 }
 
-function Ficha({ r, ocupado, puedeDeshacer, accion, siguiente }: { r: Extract<Consulta, { resultado: "ok" }>; ocupado: boolean; puedeDeshacer: boolean; accion: (m: Movida, todas?: boolean, elegidas?: string[]) => void; siguiente: () => void }) {
+function Ficha({ r, sinQR, ocupado, puedeDeshacer, accion, siguiente }: { r: Extract<Consulta, { resultado: "ok" }>; sinQR: boolean; ocupado: boolean; puedeDeshacer: boolean; accion: (m: Movida, todas?: boolean, elegidas?: string[]) => void; siguiente: () => void }) {
   // Entradas marcadas de esta compra: por ejemplo, 3 de 5 que llegan ahora; las otras entran después.
   const [sel, setSel] = useState<string[]>([]);
   const marcar = (c: string) => setSel((x) => (x.includes(c) ? x.filter((y) => y !== c) : [...x, c]));
@@ -199,6 +240,9 @@ function Ficha({ r, ocupado, puedeDeshacer, accion, siguiente }: { r: Extract<Co
   return (
     <div className={`panel puerta-ficha ${tono}`}>
       {r.hecho && <p className={`puerta-hecho ${r.hecho.ok ? "ok" : "mal"}`} role="status"><span className="puerta-icono">{r.hecho.ok ? "✓" : "!"}</span>{r.hecho.mensaje}</p>}
+      {sinQR && e.estado !== "anulada" && !r.hecho?.ok && (
+        <p className="nota aviso puerta-sinqr" role="alert"><b>Sin QR: ojo.</b> Asegúrate de que es la persona que compró: pide su cédula o identificación y compárala con el nombre <b>{r.comprador || "de la compra"}</b>.</p>
+      )}
       {!r.funcion.esHoy && <p className="nota mal" role="alert"><b>No puede entrar hoy.</b> Esta entrada es para la función del <b>{r.funcion.cuando}</b></p>}
       <div className="puerta-datos">
         <div className="puerta-butaca"><small>Butaca</small><b>{e.numero}</b><span>{e.zona}</span></div>

@@ -197,6 +197,23 @@ async function main() {
   assert.equal((await puerta.consultar("NOEXISTE")).resultado, "inexistente");
   paso("puerta: el QR se lee, una puerta a la vez, salida temporal y regreso, entrada en grupo, deshacer e historial");
 
+  // Puerta sin QR: por butaca, nombre (sin importar acentos ni el orden) o teléfono, solo funciones de hoy
+  const codGC = await t.venderEnTaquilla({ funcionId: f.id, numeros: [130, 131], nombre: "Gustavo A. Chávez", telefono: "0414-555.12.34", metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: true, tasa: 900 });
+  for (const txt of ["130", "gustavo chavez", "CHÁVEZ gust", "04145551234", "+58 414 555 1234"]) {
+    const b = await puerta.buscarEnPuerta(txt);
+    assert.ok(b.tipo === "consulta" && b.sinQR && b.consulta.resultado === "ok" && b.consulta.ordenCodigo === codGC && b.consulta.hermanas.length === 2, `sin QR: "${txt}" abre la compra con su grupo`);
+  }
+  const porCodigo = await puerta.buscarEnPuerta(c1);
+  assert.ok(porCodigo.tipo === "consulta" && !porCodigo.sinQR, "el código escrito no pide identificación");
+  const nadie = await puerta.buscarEnPuerta("Nadie Inexistente");
+  assert.ok(nadie.tipo === "lista" && nadie.hallazgos.length === 0 && /envíala a taquilla/.test(nadie.mensaje));
+  await t.venderEnTaquilla({ funcionId: f.id, numeros: [132], nombre: "Gustavo Pérez", telefono: "", metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: true, tasa: 900 });
+  const varios = await puerta.buscarEnPuerta("gustavo");
+  assert.ok(varios.tipo === "lista" && varios.hallazgos.length === 2 && varios.hallazgos.every((h) => h.estado === "pagada" && h.codigo), "dos Gustavo: se elige de la lista");
+  assert.deepEqual(varios.tipo === "lista" && varios.hallazgos.find((h) => h.ordenCodigo === codGC)?.butacas, [130, 131]);
+  assert.ok((await puerta.buscarEnPuerta("100%_")).tipo === "lista", "los comodines no rompen la búsqueda");
+  paso("puerta sin QR: busca por butaca, nombre o teléfono en las funciones de hoy y pide identificación");
+
   // Compra de 5: entran 3 elegidas, después las otras 2; un código de otra compra se ignora
   const cod5e = await t.venderEnTaquilla({ funcionId: f.id, numeros: [120, 121, 122, 123, 124], nombre: "Familia grande", telefono: "", metodo: "efectivo", referencia: "", bono: "", vendedorId: admin, puedeCortesia: true, tasa: 900 });
   const cinco = await db().select().from(entradas).where(eq(entradas.ordenId, (await orden(cod5e)).id));

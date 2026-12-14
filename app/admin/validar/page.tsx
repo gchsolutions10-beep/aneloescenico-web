@@ -35,9 +35,10 @@ async function Validar({ searchParams }: Props) {
           <li>Verde y pitido agudo: adelante. Rojo y pitido grave: no puede pasar (ya está adentro, anulada o no existe).</li>
           <li>Si una familia trae varias entradas de la misma compra, <b>Dar entrada a todas</b> las pasa de una vez.</li>
           <li>Si el QR no se lee, escribe el código de letras impreso debajo del QR.</li>
+          <li><b>¿Perdió el QR?</b> En el mismo campo escribe el <b>número de butaca</b>, el <b>nombre</b> de quien compró o su <b>teléfono</b>: busca en las funciones de hoy y abre la compra con todo su grupo. También puedes tocar la butaca en el plano de la sala y pulsar <b>Dar entrada sin QR</b>. En esos casos <b>pide la cédula</b> y compárala con el nombre de la compra.</li>
         </ol>
       </Ayuda>
-      <Puerta key={q.c ?? "puerta"} inicial={inicial} puedeDeshacer={s.rol !== "vendedor"} />
+      <Puerta key={`${q.c ?? "puerta"}-${q.sinqr ?? ""}`} inicial={inicial} sinQRInicial={q.sinqr === "1"} puedeDeshacer={s.rol !== "vendedor"} />
       {salas.filter((x) => x.plano.butacas.length > 0).map(({ f, plano }) => (
         <SalaEnVivo key={f.id} funcionId={f.id} inicial={plano} titulo={`La sala hoy · ${f.titulo}${f.fechaHora ? ` · ${hora(f.fechaHora)}` : ""}`} />
       ))}

@@ -196,3 +196,73 @@ export async function deshacerIngresosDeOtroDia(funcionId: number, usuarioId: nu
   }
   return hechas;
 }
+
+/** Una compra encontrada en la puerta sin QR (por butaca, nombre o teléfono). */
+export type Hallazgo = {
+  /** Una entrada de la compra para abrirla en la puerta: primero una que falte por entrar. */
+  codigo: string; ordenCodigo: string; nombre: string; telefono: string; funcion: string;
+  butacas: number[]; entraron: number; estado: string;
+};
+export type Busqueda =
+  | { tipo: "consulta"; consulta: Consulta; sinQR: boolean }
+  | { tipo: "lista"; texto: string; hallazgos: Hallazgo[]; mensaje: string };
+
+const SIN_ACENTO = sql.raw(`'áàäâéèëêíìïîóòöôúùüûñ', 'aaaaeeeeiiiioooouuuun'`);
+
+/**
+ * Lo que se escribe en la puerta cuando no hay QR: el código impreso, el número de butaca,
+ * el nombre de quien compró o su teléfono. Busca solo en las funciones de hoy.
+ * Si hay una sola compra, la abre de una vez; si hay varias, devuelve la lista para elegir.
+ */
+export async function buscarEnPuerta(crudo: string): Promise<Busqueda> {
+  const texto = crudo.trim().slice(0, 80);
+  const limpio = limpiarCodigo(texto);
+  const pareceCodigo = /^[A-Za-z0-9-]{6,20}$/.test(texto) || /[?&]c=|\/cupon\//.test(texto);
+  if (pareceCodigo) {
+    const c = await consultar(texto);
+    if (c.resultado === "ok" || /[?&]c=|\/cupon\//.test(texto)) return { tipo: "consulta", consulta: c, sinQR: false };
+  }
+  const hoy = (await funcionesDeHoy()).map((f) => f.id);
+  if (!hoy.length) return { tipo: "lista", texto, hallazgos: [], mensaje: "Hoy no hay funciones: la búsqueda por butaca, nombre o teléfono es solo para las funciones del día." };
+
+  const digitos = texto.replace(/\D/g, "");
+  let filtro;
+  let que: string;
+  if (/^\d{1,4}$/.test(texto)) {
+    filtro = sql`${ordenes.id} IN (SELECT orden_id FROM entradas WHERE numero = ${Number(texto)} AND anulada_el IS NULL)`;
+    que = `la butaca ${texto}`;
+  } else if (digitos.length >= 7 && !/[a-z]/i.test(texto.replace(/^\+/, ""))) {
+    filtro = sql`regexp_replace(${ordenes.telefono}, '\\D', '', 'g') LIKE ${`%${digitos.slice(-10)}%`}`;
+    que = `el teléfono ${texto}`;
+  } else {
+    const palabras = texto.toLowerCase().split(/\s+/).map((p) => p.replace(/[%_\\]/g, "")).filter((p) => p.length >= 2).slice(0, 5);
+    if (!palabras.length && !limpio) return { tipo: "lista", texto, hallazgos: [], mensaje: "Escribe al menos dos letras del nombre." };
+    if (!palabras.length) return { tipo: "consulta", consulta: await consultar(texto), sinQR: false };
+    const sinAcento = (p: string) => p.normalize("NFD").replace(/[̀-ͯ]/g, "");
+    filtro = sql.join(palabras.map((p) => sql`translate(lower(${ordenes.compradorNombre}), ${SIN_ACENTO}) LIKE ${`%${sinAcento(p)}%`}`), sql` AND `);
+    que = `"${texto}"`;
+  }
+
+  const filas = await db().select({
+    ordenCodigo: ordenes.codigo, nombre: ordenes.compradorNombre, telefono: ordenes.telefono, estado: ordenes.estado,
+    titulo: funciones.titulo, fecha: funciones.fechaHora, detalle: ordenes.detalle,
+    butacas: sql<number[]>`coalesce(array_agg(${entradas.numero} ORDER BY ${entradas.numero}) FILTER (WHERE ${entradas.id} IS NOT NULL AND ${entradas.anuladaEl} IS NULL), '{}')`,
+    entraron: sql<number>`count(*) FILTER (WHERE ${entradas.usadaEl} IS NOT NULL AND ${entradas.anuladaEl} IS NULL)::int`,
+    codigo: sql<string | null>`(array_agg(${entradas.codigo} ORDER BY (${entradas.usadaEl} IS NOT NULL AND ${entradas.fueraDesde} IS NULL), ${entradas.numero}) FILTER (WHERE ${entradas.anuladaEl} IS NULL))[1]`,
+  }).from(ordenes).innerJoin(funciones, eq(ordenes.funcionId, funciones.id)).leftJoin(entradas, eq(entradas.ordenId, ordenes.id))
+    .where(and(inArray(ordenes.funcionId, hoy), inArray(ordenes.estado, ["pagada", "por_confirmar", "en_conflicto", "apartada"]), filtro))
+    .groupBy(ordenes.id, funciones.id).orderBy(sql`${ordenes.estado} <> 'pagada'`, asc(ordenes.compradorNombre)).limit(25);
+
+  const hallazgos: Hallazgo[] = filas.map((x) => ({
+    codigo: x.codigo ?? "", ordenCodigo: x.ordenCodigo, nombre: x.nombre, telefono: x.telefono, estado: x.estado,
+    funcion: `${x.titulo}${x.fecha ? ` · ${hora(x.fecha)}` : ""}`,
+    butacas: x.butacas.length ? x.butacas.map(Number) : x.detalle.map((d) => d.numero).sort((a, b) => a - b), entraron: x.entraron,
+  }));
+  const pagadas = hallazgos.filter((h) => h.estado === "pagada" && h.codigo);
+  if (pagadas.length === 1 && hallazgos.length === 1) return { tipo: "consulta", consulta: await consultar(pagadas[0].codigo), sinQR: true };
+  return {
+    tipo: "lista", texto, hallazgos,
+    mensaje: hallazgos.length ? `${hallazgos.length} ${hallazgos.length === 1 ? "compra" : "compras"} de hoy con ${que}. Toca la que corresponde.`
+      : `No hay compras de hoy con ${que}. Si la persona pagó por otro medio, envíala a taquilla.`,
+  };
+}

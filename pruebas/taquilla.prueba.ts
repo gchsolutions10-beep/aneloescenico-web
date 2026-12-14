@@ -431,6 +431,16 @@ async function main() {
       await falla(cup.asignarButacasCupon(fs.id, x.codigo, [20, 21]), /4 butacas/);
       assert.equal((await cup.sortearButacas(fs.id)).cupones, 43, "repetir el sorteo respeta lo asignado a mano");
       assert.deepEqual((await cup.cuponesDe(fs.id)).find((c) => c.id === x.id)!.butacas, [5, 6, 9, 10]);
+      // Nombres desde Excel: cada uno al azar a un cupón de su cantidad
+      const l = cup.leerLista("Nombre\tCantidad\nAna Pérez\t4\n\nLuis Gómez;6\nRosa Díaz, 5 entradas\nCupón de 4\tPedro Ruiz\nSin número");
+      assert.deepEqual(l.filas, [{ nombre: "Ana Pérez", cantidad: 4 }, { nombre: "Luis Gómez", cantidad: 6 }, { nombre: "Rosa Díaz", cantidad: 5 }, { nombre: "Pedro Ruiz", cantidad: 4 }]);
+      assert.equal(l.errores.length, 1);
+      const lista44 = [...Array.from({ length: 39 }, (_, k) => ({ nombre: `Estudiante ${k + 1}`, cantidad: 4 })), ...[1, 2, 3].map((k) => ({ nombre: `Grande ${k}`, cantidad: 6 })), ...[1, 2].map((k) => ({ nombre: `Mediano ${k}`, cantidad: 5 }))];
+      await falla(cup.nombrarCupones(fs.id, [...lista44, { nombre: "Uno más", cantidad: 6 }]), /4 personas con 6 entradas y solo 3/);
+      assert.equal(await cup.nombrarCupones(fs.id, lista44), 44);
+      const nombrados = await cup.cuponesDe(fs.id);
+      assert.equal(new Set(nombrados.map((c) => c.etiqueta)).size, 44, "cada estudiante en un cupón distinto");
+      assert.ok(nombrados.every((c) => (c.etiqueta.startsWith("Grande") ? 6 : c.etiqueta.startsWith("Mediano") ? 5 : 4) === c.cantidad), "cada nombre en un cupón de su cantidad");
     }
     await t.eliminarFuncion(fs.id);
   }

@@ -304,3 +304,58 @@ export async function asignarButacasCupon(funcionId: number, codigo: string, num
     return numeros;
   });
 }
+
+// ---------- Nombres desde una lista (Excel) ----------
+
+export type FilaLista = { nombre: string; cantidad: number };
+
+/**
+ * Lee lo pegado desde Excel (o un CSV): una persona por línea, con su nombre y su cantidad de
+ * entradas en columnas separadas por tabulador, punto y coma o coma. El orden de las columnas da
+ * igual: la que es un número es la cantidad. Se ignoran los encabezados y las líneas vacías.
+ */
+export function leerLista(texto: string): { filas: FilaLista[]; errores: string[] } {
+  const filas: FilaLista[] = [], errores: string[] = [];
+  texto.split(/\r?\n/).forEach((linea, i) => {
+    if (!linea.trim()) return;
+    const celdas = linea.split(/\t|;|,(?=\s*\d+\s*$)|,(?=[^,]*$)/).map((c) => c.trim()).filter(Boolean);
+    // La cantidad: «4», «4 entradas» o «Cupón de 4».
+    const cant = /^(?:cup[oó]n\s+de\s+)?(\d{1,2})(?:\s*entradas?)?$/i;
+    const num = celdas.findIndex((c) => cant.test(c));
+    const nombre = celdas.filter((c, k) => k !== num && !/^\d+$/.test(c)).join(" ").replace(/\s+/g, " ").trim();
+    if (num < 0) {
+      // Una línea sin número es un encabezado (Nombre, Cantidad…) si es la primera; si no, un error.
+      if (filas.length || errores.length || i > 0) errores.push(`Línea ${i + 1} («${linea.trim().slice(0, 40)}»): falta la cantidad de entradas.`);
+      return;
+    }
+    if (!nombre) { errores.push(`Línea ${i + 1}: falta el nombre.`); return; }
+    filas.push({ nombre: nombre.slice(0, 60), cantidad: Number(cant.exec(celdas[num])![1]) });
+  });
+  return { filas, errores };
+}
+
+/**
+ * Pone los nombres de la lista en los cupones, al azar entre los cupones de la misma cantidad
+ * (así nadie elige a dedo qué butacas le tocan a quién). Solo usa cupones sin usar; con
+ * `soloSinNombre`, además, los que todavía no tienen nombre. Todo o nada.
+ */
+export async function nombrarCupones(funcionId: number, filas: FilaLista[], soloSinNombre = false): Promise<number> {
+  if (filas.length === 0) throw new ErrorTaquilla("Pega la lista: una persona por línea, con su nombre y su cantidad de entradas.");
+  return db().transaction(async (tx) => {
+    const libres = (await tx.select({ c: cupones, usadas: usadasSql }).from(cupones)
+      .where(and(eq(cupones.funcionId, funcionId), isNull(cupones.anuladoEl))).for("update"))
+      .filter((x) => Number(x.usadas) === 0 && (!soloSinNombre || !x.c.etiqueta.trim())).map((x) => x.c);
+    const cantidades = [...new Set(filas.map((f) => f.cantidad))].sort((a, b) => a - b);
+    const faltan = cantidades.flatMap((n) => {
+      const piden = filas.filter((f) => f.cantidad === n).length, hay = libres.filter((c) => c.cantidad === n).length;
+      return piden > hay ? [`${piden} personas con ${n} entradas y solo ${hay} ${hay === 1 ? "cupón" : "cupones"} de ${n} disponibles`] : [];
+    });
+    if (faltan.length) throw new ErrorTaquilla(`La lista no cuadra con los cupones: ${faltan.join("; ")}. Crea los cupones que faltan o corrige la lista.`);
+    for (const n of cantidades) {
+      const deN = barajar(libres.filter((c) => c.cantidad === n));
+      const personas = filas.filter((f) => f.cantidad === n);
+      for (const [k, p] of personas.entries()) await tx.update(cupones).set({ etiqueta: p.nombre }).where(eq(cupones.id, deN[k].id));
+    }
+    return filas.length;
+  });
+}

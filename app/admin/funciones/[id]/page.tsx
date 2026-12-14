@@ -12,7 +12,7 @@ import SubirImagen from "@/components/SubirImagen";
 import { db, schema } from "@/db";
 import { CopiarLista, GenerarCupones } from "@/components/panel/Cupones";
 import MapaSorteo from "@/components/panel/MapaSorteo";
-import { accionCupon, accionSorteo, accionReservar, accionBorrarActor, accionCrearPlano, accionGuardarActor, accionGuardarVenta, accionSoloCupon } from "@/lib/acciones-taquilla";
+import { accionCupon, accionNombrarCupones, accionSorteo, accionReservar, accionBorrarActor, accionCrearPlano, accionGuardarActor, accionGuardarVenta, accionSoloCupon } from "@/lib/acciones-taquilla";
 import { urlBase } from "@/lib/correo";
 import { cuponesDe, verCupon } from "@/lib/cupones";
 import { getConfig } from "@/lib/datos";
@@ -316,6 +316,19 @@ async function TabCupones({ f, plano, q }: { f: FuncionFila; plano: Awaited<Retu
           <div className="cab">
             <div><h2>Repartir</h2><p className="tenue" style={{ fontSize: 13, marginTop: 3 }}>Imprime las tarjetas para entregarlas en clase, o envía cada cupón por WhatsApp.</p></div>
             <div className="acciones">
+              <Cajon key={`nombres-${q.ok ?? ""}`} titulo="Poner nombres desde Excel" boton="Poner nombres desde Excel" descripcion="Cada nombre va, al azar, a un cupón de su misma cantidad de entradas.">
+                <form action={accionNombrarCupones} className="formulario-cajon">
+                  <input type="hidden" name="id" value={f.id} />
+                  <ol className="tenue" style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, display: "grid", gap: 4 }}>
+                    <li>En Excel, selecciona las dos columnas: <b>nombre del estudiante</b> y <b>cantidad de entradas</b> (4, 5 o 6). Con o sin la fila de títulos.</li>
+                    <li>Cópialas (Ctrl+C) y pégalas aquí abajo (Ctrl+V).</li>
+                    <li>Pulsa <b>Asignar nombres al azar</b>.</li>
+                  </ol>
+                  <div className="campo"><label htmlFor="lista">Lista</label><textarea id="lista" name="lista" rows={12} required placeholder={"Valentina Rodríguez\t4\nSantiago Pérez\t6\nCamila Torres\t5"} style={{ fontFamily: "ui-monospace, monospace", fontSize: 13 }} /></div>
+                  <label className="casilla"><input type="checkbox" name="soloSinNombre" /> <span>Solo en cupones que todavía no tienen nombre<small style={{ display: "block", fontWeight: 400, color: "var(--a-tenue)" }}>Si no lo marcas, se reemplaza la nota que tengan (por ejemplo «Familias de Estudiantes»). Los cupones ya usados nunca se tocan.</small></span></label>
+                  <div className="cajon-pie"><button className="btn">Asignar nombres al azar</button></div>
+                </form>
+              </Cajon>
               <Link className="btn" href={`${base}/cupones`} target="_blank">Hoja para imprimir ↗</Link>
               <CopiarLista texto={todo} />
             </div>
@@ -335,7 +348,7 @@ async function TabCupones({ f, plano, q }: { f: FuncionFila; plano: Awaited<Retu
                   <td>
                     <form action={accionCupon} className="etiqueta-cupon">
                       <input type="hidden" name="id" value={f.id} /><input type="hidden" name="cupon" value={c.id} />
-                      <input name="etiqueta" defaultValue={c.etiqueta} maxLength={60} placeholder="Nombre del estudiante" aria-label={`Para quién es el cupón ${verCupon(c.codigo)}`} />
+                      <input key={c.etiqueta} name="etiqueta" defaultValue={c.etiqueta} maxLength={60} placeholder="Nombre del estudiante" aria-label={`Para quién es el cupón ${verCupon(c.codigo)}`} />
                       <button className="btn sec mini" name="accion" value="etiqueta">Guardar</button>
                     </form>
                   </td>

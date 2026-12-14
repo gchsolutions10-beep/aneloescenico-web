@@ -499,3 +499,20 @@ export async function accionSorteo(f: FormData) {
   updateTag("cupos");
   redirect(destino);
 }
+
+export async function accionNombrarCupones(f: FormData) {
+  await exigirAdmin();
+  const { leerLista, nombrarCupones } = await import("./cupones");
+  const id = entero(f, "id");
+  const base = `/admin/funciones/${id}?tab=cupones`;
+  let destino: string;
+  try {
+    const { filas, errores } = leerLista(String(f.get("lista") ?? ""));
+    if (errores.length) throw new t.ErrorTaquilla(`Revisa la lista. ${errores.slice(0, 3).join(" ")}${errores.length > 3 ? ` (y ${errores.length - 3} más)` : ""}`);
+    const n = await nombrarCupones(id, filas, f.get("soloSinNombre") === "on");
+    destino = `${base}&ok=${Date.now()}&cambio=${encodeURIComponent(`Listo: ${n} ${n === 1 ? "nombre quedó asignado" : "nombres quedaron asignados"} al azar a los cupones de su cantidad.`)}`;
+  } catch (e) {
+    destino = conError(base, e);
+  }
+  redirect(destino);
+}

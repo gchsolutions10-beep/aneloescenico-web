@@ -521,6 +521,11 @@ async function main() {
     assert.equal(await cup.resolverCupon("MauricioChavez"), cs[0].codigo, "se encuentra por el nombre pegado");
     assert.equal((await cup.leerCupon("mauricio chavez", fr.id)).cupon.id, cs[0].id);
     await falla(cup.resolverCupon("AnaPerez"), /más de un cupón/);
+    await cup.etiquetarCupon(cs[4].id, "Mónica Puche y MaryAlex Puche"); await cup.etiquetarCupon(cs[5].id, "Luciana Amaro e Ignacio Linares");
+    assert.equal(await cup.resolverCupon("MaryAlexPuche"), cs[4].codigo, "hermanos: con el nombre de cualquiera");
+    assert.equal(await cup.resolverCupon("monica puche"), cs[4].codigo);
+    assert.equal(await cup.resolverCupon("IgnacioLinares"), cs[5].codigo);
+    assert.equal(await cup.resolverCupon("Puche"), null, "un apellido solo no basta");
     await falla(cup.canjearCupon({ codigo: cs[3].codigo, numeros: [100, 101, 102, 103], nombre: "Elige Sola", telefono: "" }), /ruleta/);
     await falla(cup.girarRuleta({ codigo: cs[3].codigo, nombre: "A", telefono: "" }), /nombre/);
     // 42 familias giran (de a 8 al mismo tiempo): nadie comparte butaca ni toca la prensa.

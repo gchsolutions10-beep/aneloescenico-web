@@ -636,10 +636,11 @@ export async function resolverCupon(texto: string, funcionId?: number): Promise<
   }
   const pegado = nombrePegado(texto);
   if (pegado.length < 5) return null;
-  const hallados = await db().select({ codigo: cupones.codigo }).from(cupones).innerJoin(funciones, eq(cupones.funcionId, funciones.id))
-    .where(and(isNull(cupones.anuladoEl), funcionId != null ? eq(funciones.id, funcionId) : sql`${funciones.estado} NOT IN ('finalizada', 'cancelada')`,
-      sql`(${funciones.fechaHora} IS NULL OR ${funciones.fechaHora} > now() - interval '4 hours')`,
-      sql`regexp_replace(translate(lower(${cupones.etiqueta}), 'áàäâéèëêíìïîóòöôúùüûñ', 'aaaaeeeeiiiioooouuuun'), '[^a-z0-9]', '', 'g') = ${pegado}`)).limit(2);
+  const vigentes = await db().select({ codigo: cupones.codigo, etiqueta: cupones.etiqueta }).from(cupones).innerJoin(funciones, eq(cupones.funcionId, funciones.id))
+    .where(and(isNull(cupones.anuladoEl), sql`${cupones.etiqueta} <> ''`, funcionId != null ? eq(funciones.id, funcionId) : sql`${funciones.estado} NOT IN ('finalizada', 'cancelada')`,
+      sql`(${funciones.fechaHora} IS NULL OR ${funciones.fechaHora} > now() - interval '4 hours')`));
+  // Un cupón de hermanos («Mónica Puche y MaryAlex Puche») se encuentra con cualquiera de los nombres.
+  const hallados = vigentes.filter((c) => [c.etiqueta, ...c.etiqueta.split(/\s+(?:y|e)\s+|[,;/&+]/i)].some((parte) => nombrePegado(parte) === pegado));
   if (hallados.length > 1) throw new ErrorTaquilla("Hay más de un cupón con ese nombre. Usa el código de tu cupón o pídelo a la escuela.");
   return hallados[0]?.codigo ?? null;
 }

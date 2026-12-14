@@ -265,7 +265,7 @@ async function TabCupones({ f, plano, q }: { f: FuncionFila; plano: Awaited<Retu
   const giros = f.ruletaCupon ? await db().select({ nombre: schema.ordenes.compradorNombre, detalle: schema.ordenes.detalle, el: schema.ordenes.creadoEl, cupon: schema.cupones.codigo, para: schema.cupones.etiqueta })
     .from(schema.ordenes).innerJoin(schema.cupones, eq(schema.ordenes.cuponId, schema.cupones.id))
     .where(sql`${schema.ordenes.funcionId} = ${f.id} AND ${schema.ordenes.estado} = 'pagada'`).orderBy(sql`${schema.ordenes.creadoEl} DESC`) : [];
-  const ejemplo = activos.find((c) => c.etiqueta.trim().split(/\s+/).length >= 2)?.etiqueta.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]/g, "") ?? "MauricioChavez";
+  const ejemplo = activos.find((c) => c.etiqueta.trim().split(/\s+/).length >= 2 && !/\s(y|e)\s|[,;/&+]/i.test(c.etiqueta))?.etiqueta.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]/g, "") ?? "MauricioChavez";
   const todo = activos.map((c, i) => `— Cupón ${i + 1} de ${activos.length}${c.etiqueta ? ` (${c.etiqueta})` : ""} —\n${mensaje(c)}`).join("\n\n");
   return (
     <>

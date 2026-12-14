@@ -3,14 +3,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { ElegirButacas } from "@/components/Compra";
+import { CanjearCupon, ElegirButacas } from "@/components/Compra";
 import { Prosa } from "@/components/Piezas";
+import { leerCupon, verCupon } from "@/lib/cupones";
 import { getConfig, getFuncion } from "@/lib/datos";
-import { enPreventa, estadoPlano, precioDe, yaPaso } from "@/lib/taquilla";
+import { enPreventa, ErrorTaquilla, estadoPlano, precioDe, yaPaso } from "@/lib/taquilla";
 import { getTasa } from "@/lib/tasa";
 import { bs, fechaLarga, hora, usd } from "@/lib/util";
 
-type Props = { params: Promise<{ slug: string }> };
+type Props = { params: Promise<{ slug: string }>; searchParams?: Promise<Record<string, string | undefined>> };
 type Funcion = NonNullable<Awaited<ReturnType<typeof getFuncion>>>;
 
 export async function generateMetadata({ params }: Props) {
@@ -20,11 +21,11 @@ export async function generateMetadata({ params }: Props) {
   return { title: f.titulo, description: descripcion, openGraph: { title: f.titulo, description: descripcion, images: f.aficheUrl ? [f.aficheUrl] : undefined } };
 }
 
-export default function Pagina({ params }: Props) {
-  return <Suspense><Detalle params={params} /></Suspense>;
+export default function Pagina({ params, searchParams }: Props) {
+  return <Suspense><Detalle params={params} searchParams={searchParams} /></Suspense>;
 }
 
-async function Detalle({ params }: Props) {
+async function Detalle({ params, searchParams }: Props) {
   const f = await getFuncion((await params).slug);
   if (!f) notFound();
   return (
@@ -68,8 +69,8 @@ async function Detalle({ params }: Props) {
 
       <section className="seccion" id="entradas">
         <div className="contenedor">
-          <div className="cabecera-seccion"><div><span className="ceja">Taquilla</span><h2>Elige tus butacas</h2></div></div>
-          <Suspense fallback={<p className="tenue">Cargando el plano de la sala…</p>}><Taquilla f={f} /></Suspense>
+          <div className="cabecera-seccion"><div><span className="ceja">{f.soloCupon ? "Entrada gratis con cupón" : "Taquilla"}</span><h2>{f.soloCupon ? "Usa tu cupón" : "Elige tus butacas"}</h2></div></div>
+          <Suspense fallback={<p className="tenue">Cargando el plano de la sala…</p>}>{f.soloCupon ? <ConCupon f={f} searchParams={searchParams} /> : <Taquilla f={f} />}</Suspense>
         </div>
       </section>
     </>
@@ -79,6 +80,7 @@ async function Detalle({ params }: Props) {
 // Los precios dependen de la hora (preventa) y de la tasa del día: se calculan en cada visita.
 async function Precios({ f }: { f: Funcion }) {
   await connection();
+  if (f.soloCupon) return <p className="aviso" style={{ maxWidth: "60ch" }}>Función gratis para las familias de nuestros estudiantes. Se entra con un <b>cupón</b> que entrega la escuela.</p>;
   if (f.zonas.length === 0) return null;
   const tasa = await getTasa();
   const preventa = enPreventa(f);
@@ -112,4 +114,51 @@ async function Taquilla({ f }: { f: Funcion }) {
   const [plano, tasa, { cobros }] = await Promise.all([estadoPlano(f, "publico"), getTasa(), getConfig()]);
   if (plano.libres === 0) return <p className="vacio">Entradas agotadas. Si se libera alguna butaca, aparecerá aquí.</p>;
   return <ElegirButacas funcionId={f.id} plano={plano} max={f.maxPorCompra} tasa={tasa?.valor ?? null} minutos={cobros.minutosApartado} />;
+}
+
+/** Función gratis: se escribe el cupón y, si es válido, se eligen las butacas. */
+async function ConCupon({ f, searchParams }: { f: Funcion; searchParams?: Props["searchParams"] }) {
+  await connection();
+  if (f.estado === "cancelada") return <p className="vacio">Esta función fue cancelada.</p>;
+  if (f.estado === "finalizada" || yaPaso(f)) return <p className="vacio">Esta función ya se presentó. Mira las próximas en la <Link href="/funciones">cartelera</Link>.</p>;
+  const codigo = (await searchParams)?.cupon?.trim() ?? "";
+  let error = "", datos: Awaited<ReturnType<typeof leerCupon>> | null = null;
+  if (codigo) {
+    try { datos = await leerCupon(codigo, f.id); } catch (e) { if (e instanceof ErrorTaquilla) error = e.message; else throw e; }
+  }
+  const pedir = (
+    <form className="formulario cupon-pedir" action={`/funciones/${f.slug}#entradas`}>
+      <div className="campo">
+        <label htmlFor="cupon">Código de tu cupón</label>
+        <div className="bono-fila">
+          <input id="cupon" name="cupon" required autoCapitalize="characters" autoComplete="off" placeholder="Ej.: ABC-123" defaultValue={codigo} />
+          <button className="boton">Usar cupón</button>
+        </div>
+        <small className="tenue">Está en la tarjeta o en el mensaje que te dio la escuela. Si escaneaste el código QR, ya viene escrito.</small>
+      </div>
+      {error && <p className="aviso error" role="alert">{error}</p>}
+    </form>
+  );
+  if (!datos) return pedir;
+  const c = verCupon(datos.cupon.codigo);
+  if (datos.restantes === 0) {
+    return (
+      <div className="formulario">
+        <p className="aviso">El cupón <b>{c}</b> ya se usó completo ({datos.cupon.cantidad} {datos.cupon.cantidad === 1 ? "entrada" : "entradas"}). Las entradas están en el teléfono donde se eligieron, en <Link href="/mis-entradas">Mis entradas</Link>.</p>
+        {pedir}
+      </div>
+    );
+  }
+  const plano = await estadoPlano(f, "publico");
+  if (plano.libres === 0) return <p className="vacio">Ya no quedan butacas libres en esta función.</p>;
+  const usadas = datos.cupon.cantidad - datos.restantes;
+  return (
+    <div className="formulario">
+      <div className="cupon-ok" role="status">
+        <b>Cupón {c}</b>
+        <span>Vale por {datos.cupon.cantidad} {datos.cupon.cantidad === 1 ? "entrada" : "entradas"}{usadas > 0 ? `; ya se eligieron ${usadas}, te ${datos.restantes === 1 ? "queda 1" : `quedan ${datos.restantes}`}` : ""}. Toca en el plano hasta {datos.restantes} {datos.restantes === 1 ? "butaca" : "butacas"}.</span>
+      </div>
+      <CanjearCupon funcionId={f.id} plano={plano} cupon={datos.cupon.codigo} restantes={Math.min(datos.restantes, plano.libres)} />
+    </div>
+  );
 }

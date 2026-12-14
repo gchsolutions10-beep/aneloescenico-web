@@ -333,3 +333,5 @@ body:has(.cargos) .whatsapp { display: none; }
 .butaca.en-sala:disabled { cursor: default; }
 .l-dentro, .l-fuera { display: inline-grid !important; place-items: center; }
 .l-dentro .silueta, .l-fuera .silueta { width: 11px; height: 11px; }
+.cupon-ok { display: grid; gap: 4px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--oro, #e3bd5e); background: color-mix(in srgb, var(--oro, #e3bd5e) 12%, transparent); }
+.cupon-ok b { font-size: 1.1rem; }

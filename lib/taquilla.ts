@@ -11,7 +11,7 @@ import { enBs } from "./tasa";
 
 const { butacas, ordenes, pagos, bonos, entradas, zonas, funciones } = schema;
 
-type Tx = Parameters<Parameters<ReturnType<typeof db>["transaction"]>[0]>[0];
+export type Tx = Parameters<Parameters<ReturnType<typeof db>["transaction"]>[0]>[0];
 export type Orden = typeof ordenes.$inferSelect;
 export type Funcion = typeof funciones.$inferSelect;
 export type Zona = typeof zonas.$inferSelect;
@@ -84,8 +84,8 @@ export type EstadoPlano = {
 };
 
 /**
- * Estado del plano. El público ve las butacas reservadas (invitados, prensa) como vendidas
- * y no sabe para quién son; el equipo las ve como reservadas, con su grupo.
+ * Estado del plano. El público solo ve dos estados: disponible o vendida (las apartadas, en pago
+ * y reservadas se le muestran vendidas). El equipo ve cada estado, el grupo de las reservas y la llegada.
  */
 export async function estadoPlano(f: Funcion, vista: "equipo" | "publico" = "equipo"): Promise<EstadoPlano> {
   await limpiarVencidas();
@@ -102,7 +102,7 @@ export async function estadoPlano(f: Funcion, vista: "equipo" | "publico" = "equ
   return {
     zonas: zs.map((z) => ({ id: z.id, nombre: z.nombre, color: z.color, precio: precioDe(z, f), precioRegular: Number(z.precioRegular) })),
     butacas: bs.map((b) => vista === "publico"
-      ? { n: b.numero, b: b.bloque, f: b.fila, p: b.pos, z: b.zonaId, e: b.estado === "bloqueada" ? "vendida" : b.estado }
+      ? { n: b.numero, b: b.bloque, f: b.fila, p: b.pos, z: b.zonaId, e: b.estado === "libre" ? "libre" : "vendida" }
       : { n: b.numero, b: b.bloque, f: b.fila, p: b.pos, z: b.zonaId, e: b.estado, ...(b.reserva ? { r: b.reserva } : {}), ...(b.estado === "vendida" && llegada.has(b.numero) ? { i: llegada.get(b.numero) } : {}) }),
     libres: bs.filter((b) => b.estado === "libre").length,
     total: vista === "publico" ? bs.length : bs.filter((b) => b.estado !== "bloqueada").length,
@@ -111,14 +111,14 @@ export async function estadoPlano(f: Funcion, vista: "equipo" | "publico" = "equ
 
 // ---------- Apartar ----------
 
-function validarNumeros(numeros: number[]) {
+export function validarNumeros(numeros: number[]) {
   const unicos = [...new Set(numeros.filter((n) => Number.isInteger(n) && n > 0))];
   if (unicos.length === 0) throw new ErrorTaquilla("Elige al menos una butaca.");
   return unicos.sort((a, b) => a - b);
 }
 
 /** Toma las butacas para una orden. Falla (y no cambia nada) si alguna ya no está libre. */
-async function tomarButacas(tx: Tx, funcionId: number, numeros: number[], ordenId: number, estado: "apartada" | "por_confirmar" | "vendida", hasta: Date | null, desde: string[] = ["libre"]) {
+export async function tomarButacas(tx: Tx, funcionId: number, numeros: number[], ordenId: number, estado: "apartada" | "por_confirmar" | "vendida", hasta: Date | null, desde: string[] = ["libre"]) {
   const tomadas = await tx.update(butacas)
     .set({ estado, ordenId, apartadaHasta: hasta, reserva: null })
     .where(and(eq(butacas.funcionId, funcionId), inArray(butacas.numero, numeros), inArray(butacas.estado, desde)))
@@ -130,7 +130,7 @@ async function tomarButacas(tx: Tx, funcionId: number, numeros: number[], ordenI
   }
 }
 
-async function detalleYTotal(tx: Tx, f: Funcion, numeros: number[]) {
+export async function detalleYTotal(tx: Tx, f: Funcion, numeros: number[]) {
   const filas = await tx.select({ numero: butacas.numero, zona: zonas }).from(butacas).innerJoin(zonas, eq(butacas.zonaId, zonas.id))
     .where(and(eq(butacas.funcionId, f.id), inArray(butacas.numero, numeros)));
   if (filas.length !== numeros.length) throw new ErrorTaquilla("Alguna de las butacas elegidas no existe en esta función.");
@@ -155,7 +155,7 @@ export async function finalizarPasadas(): Promise<number> {
   return r.length;
 }
 
-function exigirEnVenta(f: Funcion | undefined): asserts f is Funcion {
+export function exigirEnVenta(f: Funcion | undefined): asserts f is Funcion {
   if (!f || f.estado !== "a_la_venta") throw new ErrorTaquilla("Esta función no está a la venta.");
   if (yaPaso(f)) throw new ErrorTaquilla("Esta función ya pasó.");
 }
@@ -167,6 +167,7 @@ export async function apartar(funcionId: number, numerosCrudos: number[], opcion
     await limpiarVencidas(tx);
     const [f] = await tx.select().from(funciones).where(eq(funciones.id, funcionId));
     exigirEnVenta(f);
+    if (f.soloCupon) throw new ErrorTaquilla("Las entradas de esta función se obtienen solo con un cupón.");
     if (numeros.length > f.maxPorCompra) throw new ErrorTaquilla(`Puedes llevar hasta ${f.maxPorCompra} butacas por compra.`);
     const { detalle, total } = await detalleYTotal(tx, f, numeros);
     const vence = new Date(Date.now() + opciones.minutos * 60_000);
@@ -229,7 +230,7 @@ async function devolverBonos(tx: Tx, ordenId: number) {
 
 // ---------- Pagar ----------
 
-async function emitirEntradas(tx: Tx, o: Orden) {
+export async function emitirEntradas(tx: Tx, o: Orden) {
   await tx.insert(entradas).values(o.detalle.map((d) => ({ ordenId: o.id, funcionId: o.funcionId, numero: d.numero, zona: d.zona, precioUsd: n2(d.precio), codigo: codigoAleatorio(12) })));
 }
 

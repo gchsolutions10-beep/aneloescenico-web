@@ -18,6 +18,7 @@ export default function FormFuncion({ funcion, salas = [], existentes = [] }: { 
   const [fecha, setFecha] = useState(funcion?.fechaHora ?? "");
   const [salaId, setSalaId] = useState(salas[0]?.id ?? 0);
   const [enviando, setEnviando] = useState(false);
+  const [gratis, setGratis] = useState(false);
   const sala = salas.find((s) => s.id === salaId);
   const duplicada = useMemo(() => {
     const t = titulo.trim().toLowerCase();
@@ -59,7 +60,11 @@ export default function FormFuncion({ funcion, salas = [], existentes = [] }: { 
               <div className="campo"><label htmlFor="fn-sala">Sala</label>
                 <select id="fn-sala" name="sala" value={salaId} onChange={(e) => setSalaId(Number(e.target.value))}>{salas.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}</select>
               </div>
-              {sala && (
+              <label className="casilla" style={{ background: "var(--a-sup2)", border: "1px solid var(--a-linea)", borderRadius: 10, padding: "12px 14px" }}>
+                <input type="checkbox" name="soloCupon" checked={gratis} onChange={(e) => setGratis(e.target.checked)} />
+                <span>Función gratis con cupones<small style={{ display: "block", fontWeight: 400, color: "var(--a-tenue)", marginTop: 2 }}>Todas las butacas iguales y sin precio. Solo se entra con un cupón que reparte la escuela (por ejemplo, a las familias de los estudiantes). Los cupones se crean después, en la pestaña Cupones.</small></span>
+              </label>
+              {sala && !gratis && (
                 <div className="campo">
                   <span className="etq">Precios en dólares</span>
                   <div style={{ border: "1px solid var(--a-linea)", borderRadius: 10, overflow: "hidden" }}>
@@ -81,7 +86,7 @@ export default function FormFuncion({ funcion, salas = [], existentes = [] }: { 
               )}
             </>
           )}
-          <div className="fila">
+          <div className="fila" style={gratis ? { display: "none" } : undefined}>
             <div className="campo"><label htmlFor="fn-prev">Preventa hasta</label><input id="fn-prev" name="preventaHasta" type="datetime-local" /><small>Vacío si no hay preventa.</small></div>
             <div className="campo"><label htmlFor="fn-max">Máximo por compra en línea</label><input id="fn-max" name="maxPorCompra" type="number" min={1} max={20} defaultValue={8} /></div>
           </div>

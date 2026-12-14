@@ -1,7 +1,7 @@
 "use client";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { accionApartar, accionCambiarButacas, accionReportarPago, saldoBonoCompra } from "@/lib/acciones-taquilla";
+import { accionApartar, accionCambiarButacas, accionCanjearCupon, accionReportarPago, saldoBonoCompra } from "@/lib/acciones-taquilla";
 import type { Cobros } from "@/lib/datos";
 import type { EstadoPlano } from "@/lib/taquilla";
 import PlanoButacas from "./PlanoButacas";
@@ -12,12 +12,28 @@ export function ElegirButacas({ funcionId, plano, max, tasa, minutos }: { funcio
   return (
     <form action={accion} className="formulario">
       <input type="hidden" name="funcionId" value={funcionId} />
-      <PlanoButacas funcionId={funcionId} inicial={plano} max={max} tasa={tasa} />
+      <PlanoButacas funcionId={funcionId} inicial={plano} max={max} tasa={tasa} publico />
       {estado?.error && <p className="aviso error" role="alert">{estado.error}</p>}
       <div>
         <button className="boton" disabled={enviando}>{enviando ? "Apartando…" : `Apartar por ${minutos} minutos`}</button>
         <p className="tenue" style={{ fontSize: ".88rem", margin: "10px 0 0" }}>Al apartar, las butacas quedan reservadas a tu nombre durante {minutos} minutos para que hagas el pago. Si no lo reportas en ese tiempo, se liberan.</p>
       </div>
+    </form>
+  );
+}
+
+/** Canje de un cupón: plano con hasta N butacas, nombre obligatorio y teléfono. */
+export function CanjearCupon({ funcionId, plano, cupon, restantes }: { funcionId: number; plano: EstadoPlano; cupon: string; restantes: number }) {
+  const [estado, accion, enviando] = useActionState(accionCanjearCupon, null);
+  const v = estado?.valores;
+  return (
+    <form action={accion} className="formulario">
+      <input type="hidden" name="cupon" value={cupon} />
+      <PlanoButacas funcionId={funcionId} inicial={plano} max={restantes} publico />
+      <div className="campo"><label htmlFor="c-nombre">Tu nombre y apellido <span className="tenue" style={{ fontWeight: 400 }}>(obligatorio)</span></label><input id="c-nombre" name="nombre" required minLength={3} autoComplete="name" defaultValue={v?.nombre} /><small className="tenue">Va impreso en las entradas.</small></div>
+      <div className="campo"><label htmlFor="c-tel">Teléfono o WhatsApp <span className="tenue" style={{ fontWeight: 400 }}>(opcional)</span></label><input id="c-tel" name="telefono" type="tel" autoComplete="tel" defaultValue={v?.telefono} /></div>
+      {estado?.error && <p className="aviso error" role="alert">{estado.error}</p>}
+      <div><button className="boton" disabled={enviando}>{enviando ? "Preparando tus entradas…" : "Recibir mis entradas gratis"}</button></div>
     </form>
   );
 }
@@ -28,7 +44,7 @@ export function CambiarButacas({ codigo, funcionId, plano, cantidad, tope }: { c
   return (
     <form action={accion} className="formulario">
       <input type="hidden" name="codigo" value={codigo} />
-      <PlanoButacas funcionId={funcionId} inicial={plano} max={cantidad} tope={tope} />
+      <PlanoButacas funcionId={funcionId} inicial={plano} max={cantidad} tope={tope} publico />
       {estado?.error && <p className="aviso error" role="alert">{estado.error}</p>}
       <div><button className="boton" disabled={enviando}>{enviando ? "Guardando…" : "Quedarme con estas butacas"}</button></div>
     </form>

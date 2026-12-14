@@ -415,3 +415,54 @@ export async function accionEditarUsuario(f: FormData) {
   if (destino && (destino.rol !== "master" || rescate)) await db().update(schema.usuarios).set(cambios).where(eq(schema.usuarios.id, id));
   redirect(`/admin/usuarios?ok=${Date.now()}`);
 }
+
+// ---------- Cupones ----------
+
+/** La familia canjea su cupón: elige butacas, pone su nombre y recibe las entradas. */
+export async function accionCanjearCupon(_: Estado, f: FormData): Promise<Estado> {
+  const { canjearCupon } = await import("./cupones");
+  const valores = { nombre: txt(f, "nombre"), telefono: txt(f, "telefono") };
+  let codigo: string;
+  try {
+    codigo = await canjearCupon({ codigo: txt(f, "cupon"), numeros: numeros(f), ...valores });
+  } catch (e) {
+    return { error: mensaje(e), valores };
+  }
+  updateTag("cupos");
+  redirect(`/orden/${codigo}`);
+}
+
+export async function accionGenerarCupones(f: FormData) {
+  await exigirAdmin();
+  const { generarCupones } = await import("./cupones");
+  const id = entero(f, "id");
+  const base = `/admin/funciones/${id}?tab=cupones`;
+  const lotes = [0, 1, 2, 3].map((i) => ({ cupones: entero(f, `cupones_${i}`), entradas: entero(f, `entradas_${i}`) }));
+  let destino: string;
+  try {
+    const n = await generarCupones(id, lotes, txt(f, "etiqueta"));
+    destino = `${base}&ok=${Date.now()}&creados=${n}`;
+  } catch (e) {
+    destino = conError(base, e);
+  }
+  redirect(destino);
+}
+
+export async function accionCupon(f: FormData) {
+  await exigirAdmin();
+  const { anularCupon, etiquetarCupon } = await import("./cupones");
+  const id = entero(f, "id"), cupon = entero(f, "cupon");
+  const que = txt(f, "accion");
+  if (que === "anular" || que === "reactivar") await anularCupon(cupon, que === "anular");
+  else await etiquetarCupon(cupon, txt(f, "etiqueta"));
+  redirect(`/admin/funciones/${id}?tab=cupones&ok=${Date.now()}#c${cupon}`);
+}
+
+export async function accionSoloCupon(f: FormData) {
+  await exigirAdmin();
+  const { soloConCupon } = await import("./cupones");
+  const id = entero(f, "id");
+  await soloConCupon(id, txt(f, "activar") === "si");
+  updateTag("cupos"); updateTag("funciones");
+  redirect(`/admin/funciones/${id}?tab=cupones&ok=${Date.now()}`);
+}

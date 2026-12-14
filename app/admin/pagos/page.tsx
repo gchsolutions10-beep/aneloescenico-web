@@ -31,7 +31,7 @@ async function Pagos({ searchParams }: Props) {
   const filtros: SQL[] = [inArray(ordenes.estado, CERRADAS)];
   const funcionSel = Number(q.funcion) || 0;
   if (funcionSel) filtros.push(eq(ordenes.funcionId, funcionSel));
-  if (q.canal === "web" || q.canal === "taquilla") filtros.push(eq(ordenes.canal, q.canal));
+  if (q.canal === "web" || q.canal === "taquilla" || q.canal === "cupon") filtros.push(eq(ordenes.canal, q.canal));
   const buscar = (q.q ?? "").trim();
   if (buscar) {
     // Solo números: 1 a 4 cifras es una butaca; 4 o más, parte de un teléfono. Con letras: nombre o código.
@@ -169,7 +169,7 @@ async function Pagos({ searchParams }: Props) {
             {listaFunciones.map((f) => <option key={f.id} value={f.id}>{f.titulo}{f.fechaHora ? ` · ${fechaCorta(f.fechaHora)}` : ""}</option>)}
           </select>
           <select name="canal" defaultValue={q.canal ?? ""} aria-label="Canal">
-            <option value="">En línea y taquilla</option><option value="web">Solo en línea</option><option value="taquilla">Solo taquilla</option>
+            <option value="">Todos los canales</option><option value="web">Solo en línea</option><option value="taquilla">Solo taquilla</option><option value="cupon">Solo cupones</option>
           </select>
           <button className="btn sec">Buscar</button>
           {(q.q || q.funcion || q.canal) && <Link className="btn sec" href="/admin/pagos#compras">Limpiar</Link>}
@@ -181,7 +181,7 @@ async function Pagos({ searchParams }: Props) {
               {cerradas.map((fila) => { const { o, titulo } = fila; return (
                 <tr key={o.id}>
                   <td className="tc-fec" data-etq="Fecha" style={{ whiteSpace: "nowrap" }}>{fechaCorta(o.creadoEl)}</td>
-                  <td className="tc-nom"><Link href={`/orden/${o.codigo}`} target="_blank">{o.compradorNombre || "—"}</Link>{o.canal === "taquilla" && <> <span className="pastilla">Taquilla</span></>}{o.telefono && <><br /><span className="tenue" style={{ fontSize: 12.5 }}>{o.telefono}</span></>}</td>
+                  <td className="tc-nom"><Link href={`/orden/${o.codigo}`} target="_blank">{o.compradorNombre || "—"}</Link>{o.canal === "taquilla" && <> <span className="pastilla">Taquilla</span></>}{o.canal === "cupon" && <> <span className="pastilla oro">Cupón</span></>}{o.telefono && <><br /><span className="tenue" style={{ fontSize: 12.5 }}>{o.telefono}</span></>}</td>
                   <td className="tc-fun">{titulo}</td>
                   <td className="tc-but" data-etq="Butacas">{o.detalle.map((d) => d.numero).join(", ")}{anuladasDe.get(o.id) ? <><br /><span className="pastilla mal">{anuladasDe.get(o.id)} anulada{anuladasDe.get(o.id) === 1 ? "" : "s"}</span></> : null}</td>
                   <td className="tc-pag" data-etq="Pago">{pagosDe(o.id).map((p) => METODOS[p.metodo]).join(" + ")}</td>

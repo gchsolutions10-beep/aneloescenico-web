@@ -69,3 +69,9 @@ export const usuarioValido = (v: string) => /^[a-z0-9._@+-]{3,80}$/.test(v);
 
 /** El momento de hace `h` horas. */
 export const haceHoras = (h: number) => new Date(Date.now() - h * 3600_000);
+
+/** Mensaje de WhatsApp para entregar un cupón de entradas gratis. */
+export function mensajeCupon(d: { para: string; titulo: string; cuando: string; cantidad: number; codigo: string; enlace: string }): string {
+  const saludo = d.para ? `Hola, familia de ${d.para}.` : "Hola.";
+  return `${saludo} Les invitamos a *${d.titulo}* (${d.cuando}).\n\nEste cupón vale por *${d.cantidad} ${d.cantidad === 1 ? "entrada gratis" : "entradas gratis"}*. Entren aquí, elijan sus butacas y escriban su nombre para recibir las entradas con código QR:\n${d.enlace}\n\nCódigo del cupón: *${d.codigo}*\nA-Nelo Escénico`;
+}

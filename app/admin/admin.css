@@ -574,3 +574,37 @@ a.cifra:hover { border-color: #cfc5be; transform: translateY(-1px); }
 
 .adm .anular-lista { border: 1px solid var(--a-linea); border-radius: 10px; padding: 10px 14px 12px; margin: 0; display: grid; gap: 10px; }
 .adm .anular-lista legend { font-weight: 700; font-size: 14px; padding: 0 4px; }
+
+/* ---------- Cupones ---------- */
+.adm .casilla-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; background: var(--a-sup2); border: 1px solid var(--a-linea); border-radius: 10px; }
+.adm .etiqueta-cupon { display: flex; gap: 6px; min-width: 220px; }
+.adm .etiqueta-cupon input { flex: 1; min-width: 0; padding: 6px 8px; }
+.adm .btn.mini { padding: 6px 10px; font-size: 13px; min-height: 0; }
+.adm .lote-cupon { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
+@media (max-width: 720px) {
+  .adm .tabla-cupones thead { display: none; }
+  .adm .tabla-cupones tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 12px 0; border-bottom: 1px solid var(--a-linea); }
+  .adm .tabla-cupones td { display: block; border: 0; padding: 0; }
+  .adm .tabla-cupones td:nth-child(3), .adm .tabla-cupones td:nth-child(5) { grid-column: 1 / -1; }
+  .adm .tabla-cupones td:nth-child(5) .acciones { justify-content: flex-start !important; }
+}
+.adm .hoja-cupones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; background: #fff; color: #1d1517; }
+.adm .tarjeta-cupon { border: 1px dashed #9a8a8d; padding: 12px 14px; display: grid; gap: 8px; align-content: start; break-inside: avoid; min-height: 0; overflow: hidden; }
+.adm .tarjeta-cupon header { display: grid; gap: 2px; border-bottom: 2px solid #7a1f2b; padding-bottom: 8px; }
+.adm .tarjeta-cupon header span { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: #7a1f2b; font-weight: 700; }
+.adm .tarjeta-cupon header b { font-size: 15px; line-height: 1.2; }
+.adm .tarjeta-cupon header small { font-size: 11px; color: #5c5052; }
+.adm .tc-cuerpo { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 12px; align-items: center; }
+.adm .tc-cuerpo p { margin: 0; }
+.adm .tc-vale { font-size: 14px; }
+.adm .tc-vale b { font-size: 24px; color: #7a1f2b; }
+.adm .tc-para { font-size: 12.5px; font-weight: 600; margin-top: 2px !important; }
+.adm .tc-codigo { font-family: ui-monospace, Menlo, monospace; font-size: 21px; font-weight: 800; letter-spacing: .12em; margin: 3px 0 !important; }
+.adm .tc-pasos { font-size: 9.5px; line-height: 1.3; color: #3d3335; }
+.adm .tc-qr svg { width: 96px; height: 96px; display: block; }
+@media (max-width: 600px) { .adm .hoja-cupones { grid-template-columns: minmax(0, 1fr); } }
+@media print {
+  @page { size: letter; margin: 10mm; }
+  .adm .hoja-cupones { grid-template-columns: 1fr 1fr; }
+  .adm .tarjeta-cupon { height: 63mm; box-sizing: border-box; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

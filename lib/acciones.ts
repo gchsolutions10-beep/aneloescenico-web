@@ -326,9 +326,13 @@ export async function guardarFuncion(f: FormData) {
         const reg = dinero(f, `reg_${z.clave}`);
         await db().update(schema.zonas).set({ precioPreventa: dinero(f, `pre_${z.clave}`), ...(reg ? { precioRegular: reg } : {}) }).where(eq(schema.zonas.id, z.id));
       }
+      if (marcado(f, "soloCupon")) {
+        const { soloConCupon } = await import("./cupones");
+        await soloConCupon(nueva.id, true);
+      }
       updateTag("cupos");
     }
-    destino = `/admin/funciones?ok=${Date.now()}&nueva=${nueva.id}`;
+    destino = marcado(f, "soloCupon") && salaId ? `/admin/funciones/${nueva.id}?tab=cupones&ok=${Date.now()}` : `/admin/funciones?ok=${Date.now()}&nueva=${nueva.id}`;
   }
   await limpiarArchivos([antes?.aficheUrl]);
   updateTag("funciones");

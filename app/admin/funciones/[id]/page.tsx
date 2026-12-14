@@ -10,12 +10,15 @@ import DisenoEntradaForm from "@/components/panel/DisenoEntrada";
 import PlanoButacas from "@/components/PlanoButacas";
 import SubirImagen from "@/components/SubirImagen";
 import { db, schema } from "@/db";
-import { accionReservar, accionBorrarActor, accionCrearPlano, accionGuardarActor, accionGuardarVenta } from "@/lib/acciones-taquilla";
+import { CopiarLista, GenerarCupones } from "@/components/panel/Cupones";
+import { accionCupon, accionReservar, accionBorrarActor, accionCrearPlano, accionGuardarActor, accionGuardarVenta, accionSoloCupon } from "@/lib/acciones-taquilla";
+import { urlBase } from "@/lib/correo";
+import { cuponesDe, verCupon } from "@/lib/cupones";
 import { getConfig } from "@/lib/datos";
 import { normalizar } from "@/lib/diseno-entrada";
 import { exigirAdmin } from "@/lib/sesion";
 import { enPreventa, estadoPlano } from "@/lib/taquilla";
-import { aInputLocal, ESTADOS_FUNCION, fechaLarga, hora, usd } from "@/lib/util";
+import { aInputLocal, enlaceWhatsApp, ESTADOS_FUNCION, fechaLarga, hora, mensajeCupon, usd } from "@/lib/util";
 
 export const metadata = { title: "Venta y butacas" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> };
@@ -63,7 +66,7 @@ async function Detalle({ params, searchParams }: Props) {
   for (const b of plano.butacas) if (b.e === "bloqueada") grupos.set(b.r ?? "Sin grupo", [...(grupos.get(b.r ?? "Sin grupo") ?? []), b.n]);
   const reservas = [...grupos.entries()];
   const q = await searchParams;
-  const tab = ["butacas", "elenco", "entrada"].includes(q.tab) ? q.tab : "venta";
+  const tab = ["butacas", "elenco", "entrada", "cupones"].includes(q.tab) ? q.tab : "venta";
   const base = `/admin/funciones/${f.id}`;
 
   return (
@@ -91,6 +94,7 @@ async function Detalle({ params, searchParams }: Props) {
       <nav className="subrayadas" aria-label="Secciones">
         <Link href={base} aria-current={tab === "venta" ? "page" : undefined}>Venta y precios</Link>
         <Link href={`${base}?tab=butacas`} aria-current={tab === "butacas" ? "page" : undefined}>Butacas{cuenta("bloqueada") ? ` (${cuenta("bloqueada")} reservadas)` : ""}</Link>
+        <Link href={`${base}?tab=cupones`} aria-current={tab === "cupones" ? "page" : undefined}>Cupones{f.soloCupon ? " · función gratis" : ""}</Link>
         <Link href={`${base}?tab=elenco`} aria-current={tab === "elenco" ? "page" : undefined}>Elenco ({elenco.length})</Link>
         <Link href={`${base}?tab=entrada`} aria-current={tab === "entrada" ? "page" : undefined}>Diseño de la entrada</Link>
       </nav>
@@ -117,7 +121,11 @@ async function Detalle({ params, searchParams }: Props) {
             <div className="cifra"><b>{usd(dinero.cobrado)}</b><span>Cobrado{Number(dinero.bonos) > 0 ? ` + ${usd(dinero.bonos)} en bonos` : ""}</span></div>
           </section>
 
-          {tab === "venta" && <form action={accionGuardarVenta} className="panel">
+          {tab === "venta" && f.soloCupon && <section className="panel">
+            <h2>Función gratis con cupones</h2>
+            <p className="tenue" style={{ margin: 0 }}>Todas las butacas son iguales y sin precio. Las entradas se obtienen con los cupones de la pestaña <Link href={`${base}?tab=cupones`}>Cupones</Link>.</p>
+          </section>}
+          {tab === "venta" && !f.soloCupon && <form action={accionGuardarVenta} className="panel">
             <h2>Precios y preventa</h2>
             <input type="hidden" name="id" value={f.id} />
             <div className="tabla"><table>
@@ -173,6 +181,8 @@ async function Detalle({ params, searchParams }: Props) {
         </>
       ))}
 
+      {tab === "cupones" && <TabCupones f={f} sala={plano.total} q={q} />}
+
       {tab === "entrada" && (
         <DisenoEntradaForm key={q.ok ?? "diseno"} funcionId={f.id} inicial={normalizar(f.disenoEntrada)} titulo={f.titulo} lugar={f.lugar}
           fecha={f.fechaHora ? `${fechaLarga(f.fechaHora)} · ${hora(f.fechaHora)}` : "Fecha por anunciar"}
@@ -202,6 +212,102 @@ async function Detalle({ params, searchParams }: Props) {
           </table></div>
         )}
       </section>}
+    </>
+  );
+}
+
+type FuncionFila = typeof schema.funciones.$inferSelect;
+
+async function TabCupones({ f, sala, q }: { f: FuncionFila; sala: number; q: Record<string, string> }) {
+  const lista = await cuponesDe(f.id);
+  const activos = lista.filter((c) => !c.anuladoEl);
+  const repartidas = activos.reduce((s, c) => s + c.cantidad, 0);
+  const usadas = activos.reduce((s, c) => s + c.usadas, 0);
+  const sinUsar = activos.filter((c) => c.usadas === 0).length;
+  const base = `/admin/funciones/${f.id}`;
+  const cuando = f.fechaHora ? `${fechaLarga(f.fechaHora)}, ${hora(f.fechaHora)}` : "fecha por anunciar";
+  const enlace = (c: string) => `${urlBase()}/cupon/${c}`;
+  const mensaje = (c: (typeof lista)[number]) => mensajeCupon({ para: c.etiqueta, titulo: f.titulo, cuando, cantidad: c.cantidad, codigo: verCupon(c.codigo), enlace: enlace(c.codigo) });
+  const todo = activos.map((c, i) => `— Cupón ${i + 1} de ${activos.length}${c.etiqueta ? ` (${c.etiqueta})` : ""} —\n${mensaje(c)}`).join("\n\n");
+  return (
+    <>
+      {q.creados && <p className="nota" role="status">Listo: se crearon {q.creados} {q.creados === "1" ? "cupón" : "cupones"}.</p>}
+      <section className="panel">
+        <div className="cab">
+          <div>
+            <h2>Cupones de entradas</h2>
+            <p className="tenue" style={{ fontSize: 13, marginTop: 3, maxWidth: "72ch" }}>Cada cupón es un código que vale por cierta cantidad de entradas gratis. Quien lo tiene entra al enlace, elige sus butacas y escribe su nombre (obligatorio); recibe sus entradas con QR al instante. No hace falta estar inscrito. Un cupón se puede usar en varias veces hasta completar sus entradas.</p>
+          </div>
+          <Cajon key={q.ok ?? "cupones"} titulo="Crear cupones" boton="Crear cupones">
+            <GenerarCupones funcionId={f.id} sala={sala} repartidas={repartidas} />
+          </Cajon>
+        </div>
+        <form action={accionSoloCupon} className="casilla-linea">
+          <input type="hidden" name="id" value={f.id} />
+          {f.soloCupon ? (
+            <><span className="pastilla si">Función gratis: solo con cupón</span><span className="tenue" style={{ fontSize: 13 }}>Nadie puede comprar en la web; todas las butacas son iguales y sin precio.</span>
+              <button className="btn sec" name="activar" value="no">Volver a venta normal</button></>
+          ) : (
+            <><span className="tenue" style={{ fontSize: 13 }}>Esta función se vende normalmente. Si es gratis y solo para quienes tengan cupón:</span>
+              <button className="btn sec" name="activar" value="si">Convertir en función gratis con cupones</button></>
+          )}
+        </form>
+        {lista.length > 0 && (
+          <section className="cifras">
+            <div className="cifra"><b>{activos.length}</b><span>Cupones</span></div>
+            <div className="cifra"><b>{repartidas}</b><span>Entradas en cupones (sala: {sala})</span></div>
+            <div className="cifra"><b>{usadas}</b><span>Entradas ya elegidas</span></div>
+            <div className="cifra"><b>{sinUsar}</b><span>Cupones sin usar</span></div>
+          </section>
+        )}
+      </section>
+
+      {activos.length > 0 && (
+        <section className="panel">
+          <div className="cab">
+            <div><h2>Repartir</h2><p className="tenue" style={{ fontSize: 13, marginTop: 3 }}>Imprime las tarjetas para entregarlas en clase, o envía cada cupón por WhatsApp.</p></div>
+            <div className="acciones">
+              <Link className="btn" href={`${base}/cupones`} target="_blank">Hoja para imprimir ↗</Link>
+              <CopiarLista texto={todo} />
+            </div>
+          </div>
+        </section>
+      )}
+
+      {lista.length === 0 ? <div className="vacio"><p>Todavía no hay cupones. Pulsa <b>Crear cupones</b>.</p></div> : (
+        <section className="panel">
+          <div className="tabla"><table className="tabla-cupones">
+            <thead><tr><th>Código</th><th>Entradas</th><th>Para</th><th>Usado por</th><th></th></tr></thead>
+            <tbody>
+              {lista.map((c) => (
+                <tr key={c.id} id={`c${c.id}`} style={c.anuladoEl ? { opacity: 0.55 } : undefined}>
+                  <td><b style={{ fontFamily: "ui-monospace, monospace", letterSpacing: ".06em" }}>{verCupon(c.codigo)}</b>{c.anuladoEl && <> <span className="pastilla">Anulado</span></>}</td>
+                  <td>{c.usadas} de {c.cantidad}{c.usadas >= c.cantidad && <> <span className="pastilla si">Completo</span></>}</td>
+                  <td>
+                    <form action={accionCupon} className="etiqueta-cupon">
+                      <input type="hidden" name="id" value={f.id} /><input type="hidden" name="cupon" value={c.id} />
+                      <input name="etiqueta" defaultValue={c.etiqueta} maxLength={60} placeholder="Nombre del estudiante" aria-label={`Para quién es el cupón ${verCupon(c.codigo)}`} />
+                      <button className="btn sec mini" name="accion" value="etiqueta">Guardar</button>
+                    </form>
+                  </td>
+                  <td>{c.nombres.length ? c.nombres.join(", ") : <span className="tenue">—</span>}</td>
+                  <td>
+                    <div className="acciones" style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}>
+                      {!c.anuladoEl && c.usadas < c.cantidad && <a className="btn sec mini" href={enlaceWhatsApp("", mensaje(c))} target="_blank" rel="noreferrer">WhatsApp</a>}
+                      <form action={accionCupon}>
+                        <input type="hidden" name="id" value={f.id} /><input type="hidden" name="cupon" value={c.id} />
+                        {c.anuladoEl ? <button className="btn sec mini" name="accion" value="reactivar">Reactivar</button>
+                          : <button className="btn sec mini" name="accion" value="anular" title="Si se perdió: el código deja de servir. Las entradas ya elegidas siguen válidas.">Anular</button>}
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+          <small className="tenue">Anular un cupón (por ejemplo, si se perdió) hace que su código deje de servir; las entradas que ya se eligieron con él siguen válidas. Para reponerlo, crea un cupón nuevo.</small>
+        </section>
+      )}
     </>
   );
 }

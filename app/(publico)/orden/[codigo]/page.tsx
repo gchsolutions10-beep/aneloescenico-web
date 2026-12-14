@@ -45,12 +45,12 @@ async function Orden({ params }: Props) {
   const tasa = o.tasa ? Number(o.tasa) : null;
   const totalBs = tasa ? enBs(total, tasa) : null;
   const butacas = o.detalle.map((d) => d.numero).join(", ");
-  // Solo las compras en línea se guardan en el teléfono; las de taquilla las abre el vendedor.
+  // Las compras en línea y los cupones se guardan en el teléfono; las de taquilla las abre el vendedor.
   // Si la abre alguien del equipo (por ejemplo, al revisar el pago desde el panel), no es su compra:
   // no se guarda en su teléfono, y si había quedado guardada, se quita.
   const s = await leerSesion();
   const delEquipo = Boolean(s && s.rol !== "representante");
-  const guardar = o.canal !== "web" ? null : delEquipo ? <OlvidarCompra codigo={o.codigo} /> : <GuardarCompra codigo={o.codigo} titulo={f.titulo} />;
+  const guardar = o.canal === "taquilla" ? null : delEquipo ? <OlvidarCompra codigo={o.codigo} /> : <GuardarCompra codigo={o.codigo} titulo={f.titulo} />;
 
   const resumen = (
     <div className="caja">

@@ -7,6 +7,7 @@ import { formasAdornos } from "@/lib/adornos";
 import { cierrePorFuncion, cierrePorMetodo, llegadas } from "@/lib/cierre";
 import * as diseno from "@/lib/diseno-entrada";
 import * as puerta from "@/lib/puerta";
+import * as cup from "@/lib/cupones";
 import * as t from "@/lib/taquilla";
 import { limpiarArchivos } from "@/lib/archivos";
 import { generarButacas, SALA_184, validarSala } from "@/lib/planos";
@@ -26,7 +27,7 @@ const vencer = async (codigo: string) => {
 const falla = (p: Promise<unknown>, patron: RegExp) => assert.rejects(p, (e: Error) => e instanceof t.ErrorTaquilla && patron.test(e.message));
 
 async function main() {
-  await db().execute(sql`TRUNCATE entradas, pagos, butacas, zonas, ordenes, bonos, elenco RESTART IDENTITY CASCADE; DELETE FROM funciones WHERE slug LIKE 'prueba-%'`);
+  await db().execute(sql`TRUNCATE entradas, pagos, butacas, zonas, ordenes, cupones, bonos, elenco RESTART IDENTITY CASCADE; DELETE FROM funciones WHERE slug LIKE 'prueba-%'`);
   const [u] = await db().select().from(schema.usuarios).limit(1);
   const admin = u?.id ?? (await db().insert(schema.usuarios).values({ nombre: "Prueba", correo: "prueba@anelo.test", claveHash: "x", rol: "master" }).returning())[0].id;
   const [f] = await db().insert(funciones).values({ slug: "prueba-" + Date.now(), titulo: "Función de prueba", estado: "a_la_venta", fechaHora: new Date(Date.now() + 86400_000 * 20), preventaHasta: new Date(Date.now() + 86400_000) }).returning();
@@ -332,6 +333,53 @@ async function main() {
   assert.equal(await estadoDeF(f.id), "a_la_venta", "las funciones futuras no se tocan");
   paso("una función que ya pasó no se vende ni recibe pagos, y se marca finalizada sola; las demás no se tocan");
 
+  // Función gratis con cupones: 39×4 + 3×6 + 2×5 = 184, la sala completa
+  const [fc] = await db().insert(funciones).values({ slug: "prueba-cupon-" + Date.now(), titulo: "Función gratis", estado: "a_la_venta", fechaHora: new Date(Date.now() + 86400_000) }).returning();
+  await t.crearPlano(fc.id, sala.id);
+  await cup.soloConCupon(fc.id, true);
+  const fcv = (await db().select().from(funciones).where(eq(funciones.id, fc.id)))[0];
+  const pc = await t.estadoPlano(fcv, "publico");
+  assert.equal(pc.zonas.length, 1); assert.equal(pc.zonas[0].precio, 0);
+  assert.ok(pc.butacas.every((b) => b.z === pc.zonas[0].id), "todas las butacas en la misma zona gratis");
+  await falla(t.apartar(fc.id, [1], CFG), /solo con un cupón/);
+  await falla(cup.generarCupones(fc.id, [{ cupones: 39, entradas: 4 }, { cupones: 3, entradas: 6 }, { cupones: 2, entradas: 5 }, { cupones: 1, entradas: 1 }]), /pasarían de las 184/);
+  assert.equal(await cup.generarCupones(fc.id, [{ cupones: 39, entradas: 4 }, { cupones: 3, entradas: 6 }, { cupones: 2, entradas: 5 }]), 44);
+  await falla(cup.generarCupones(fc.id, [{ cupones: 1, entradas: 1 }]), /ya hay 184/);
+  let lista = await cup.cuponesDe(fc.id);
+  assert.equal(lista.length, 44); assert.equal(lista.reduce((x, c) => x + c.cantidad, 0), 184);
+  assert.equal(new Set(lista.map((c) => c.codigo)).size, 44, "códigos distintos");
+  const de4 = lista.find((c) => c.cantidad === 4)!, de6 = lista.find((c) => c.cantidad === 6)!;
+  assert.equal((await cup.leerCupon(cup.verCupon(de4.codigo).toLowerCase())).restantes, 4, "se acepta con guion y minúsculas");
+  await falla(cup.leerCupon(de4.codigo, f.id), /otra función/);
+  await falla(cup.canjearCupon({ codigo: de4.codigo, numeros: [10, 11], nombre: "  ", telefono: "" }), /nombre/);
+  await falla(cup.canjearCupon({ codigo: de4.codigo, numeros: [10, 11, 12, 13, 14], nombre: "Familia Pérez", telefono: "" }), /4 butacas más/);
+  const cc1 = await cup.canjearCupon({ codigo: de4.codigo, numeros: [10, 11, 12], nombre: "Familia Pérez", telefono: "04140000000" });
+  const oc = await orden(cc1);
+  assert.deepEqual([oc.canal, oc.estado, Number(oc.totalUsd)], ["cupon", "pagada", 0]);
+  assert.equal((await db().select().from(entradas).where(eq(entradas.ordenId, oc.id))).length, 3);
+  assert.equal((await cup.leerCupon(de4.codigo)).restantes, 1);
+  await falla(cup.canjearCupon({ codigo: de4.codigo, numeros: [20, 21], nombre: "Familia Pérez", telefono: "" }), /1 butaca más/);
+  await falla(cup.canjearCupon({ codigo: de6.codigo, numeros: [12], nombre: "Otra familia", telefono: "" }), /12 ya no está disponible/);
+  // Dos teléfonos con el mismo cupón a la vez: no se pasan del total
+  const doble = await Promise.allSettled([cup.canjearCupon({ codigo: de4.codigo, numeros: [30], nombre: "A B", telefono: "" }), cup.canjearCupon({ codigo: de4.codigo, numeros: [31], nombre: "C D", telefono: "" })]);
+  assert.equal(doble.filter((r) => r.status === "fulfilled").length, 1);
+  await falla(cup.leerCupon(de4.codigo).then(async (x) => { if (x.restantes === 0) throw new t.ErrorTaquilla("completo"); }), /completo/);
+  // Anular una entrada devuelve ese cupo al cupón
+  const ec = (await db().select().from(entradas).where(eq(entradas.ordenId, oc.id)))[0];
+  await t.anularEntradas({ ordenCodigo: cc1, codigos: [ec.codigo], devolver: false, motivo: "cambio de puesto", usuarioId: admin });
+  assert.equal((await cup.leerCupon(de4.codigo)).restantes, 1);
+  await cup.anularCupon(de6.id, true);
+  await falla(cup.canjearCupon({ codigo: de6.codigo, numeros: [40], nombre: "Otra familia", telefono: "" }), /anulado/);
+  lista = await cup.cuponesDe(fc.id);
+  const nom4 = lista.find((c) => c.id === de4.id)!.nombres;
+  assert.ok(nom4.length === 2 && nom4.includes("Familia Pérez"), "se ve quién usó el cupón");
+  const cfc = (await cierrePorFuncion([fc.id]))[0];
+  assert.equal(cfc.cortesias, cfc.entradas, "las entradas de cupón cuentan como invitaciones");
+  assert.equal(cfc.dineroUsd, 0);
+  await t.eliminarFuncion(fc.id);
+  assert.equal((await db().select().from(schema.cupones).where(eq(schema.cupones.funcionId, fc.id))).length, 0, "al borrar la función se van sus cupones");
+  paso("función gratis: 44 cupones = 184 butacas, nombre obligatorio, tope por cupón aun en simultáneo, anulado no sirve, cierre como invitación");
+
   // Diseño de la entrada
   assert.deepEqual(diseno.normalizar(null), diseno.DISENO_INICIAL);
   assert.equal(diseno.normalizar({ posicion: "volando", colorQr: "rojo", estilo: "completa" }).posicion, "centro");
@@ -397,7 +445,7 @@ async function main() {
   assert.equal(await existe(), false);
   paso("una foto se borra solo cuando ningún registro la usa; nunca se tocan archivos ajenos");
 
-  await db().execute(sql`TRUNCATE entradas, pagos, butacas, zonas, ordenes, bonos RESTART IDENTITY CASCADE; DELETE FROM funciones WHERE slug LIKE 'prueba-%'`);
+  await db().execute(sql`TRUNCATE entradas, pagos, butacas, zonas, ordenes, cupones, bonos RESTART IDENTITY CASCADE; DELETE FROM funciones WHERE slug LIKE 'prueba-%'`);
   await db().delete(schema.salas).where(eq(schema.salas.id, sala.id));
   console.log("Todas las pruebas pasaron.");
   process.exit(0);

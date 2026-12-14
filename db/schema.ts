@@ -85,6 +85,8 @@ export const funciones = pgTable("funciones", {
   disenoEntrada: jsonb("diseno_entrada"),
   /** Clave de la plantilla de plano usada (ver lib/planos.ts); null = sin butacas numeradas. */
   plano: text("plano"),
+  /** Función gratis: solo se entra con un cupón (ver tabla cupones). Nadie puede comprar. */
+  soloCupon: boolean("solo_cupon").notNull().default(false),
   creadoEl,
 });
 
@@ -120,8 +122,22 @@ export const ordenes = pgTable("ordenes", {
   estado: text("estado").notNull().default("apartada"),
   venceEl: timestamp("vence_el", { withTimezone: true }),
   motivo: text("motivo").notNull().default(""),
+  /** Cupón con el que se canjeó (canal "cupon"). */
+  cuponId: integer("cupon_id").references(() => cupones.id, { onDelete: "set null" }),
   creadoEl,
 }, (t) => [index("ordenes_estado_idx").on(t.estado), index("ordenes_funcion_idx").on(t.funcionId)]);
+
+/** Vale por N entradas gratis para una función (invitaciones). Se puede canjear en varias veces hasta agotar las N. */
+export const cupones = pgTable("cupones", {
+  id: serial("id").primaryKey(),
+  codigo: text("codigo").notNull().unique(),
+  funcionId: integer("funcion_id").notNull().references(() => funciones.id, { onDelete: "cascade" }),
+  cantidad: integer("cantidad").notNull(),
+  /** Para quién es (nombre del estudiante, familia…). Opcional. */
+  etiqueta: text("etiqueta").notNull().default(""),
+  anuladoEl: timestamp("anulado_el", { withTimezone: true }),
+  creadoEl,
+}, (t) => [index("cupones_funcion_idx").on(t.funcionId)]);
 
 export const butacas = pgTable("butacas", {
   id: serial("id").primaryKey(),

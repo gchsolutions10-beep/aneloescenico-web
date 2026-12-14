@@ -13,6 +13,8 @@ type Props = {
   tocables?: string[];
   /** Tope de dinero disponible (cambio de butacas por conflicto). */
   tope?: number;
+  /** Página pública: la leyenda solo habla de disponibles y vendidas. */
+  publico?: boolean;
 };
 
 const NOMBRE_ESTADO: Record<string, string> = { libre: "disponible", apartada: "apartada por otra persona", por_confirmar: "en proceso de pago", vendida: "vendida", bloqueada: "reservada" };
@@ -74,8 +76,11 @@ const PERSONA = <svg viewBox="0 0 24 24" aria-hidden="true" className="silueta">
  * El dibujo del plano con su barra de zoom y su leyenda. Con `modo="llegada"` (solo el equipo)
  * las butacas de quien ya entró muestran una persona en vez del número, y no se pueden tocar.
  */
-export function MapaButacas({ plano, vigentes, tocables = ["libre"], tocar, modo = "venta", barra }: { plano: EstadoPlano; vigentes: number[]; tocables?: string[]; tocar: (n: number) => void; modo?: "venta" | "llegada"; barra?: React.ReactNode }) {
+export function MapaButacas({ plano, vigentes, tocables = ["libre"], tocar, modo = "venta", barra, publico = false }: { plano: EstadoPlano; vigentes: number[]; tocables?: string[]; tocar: (n: number) => void; modo?: "venta" | "llegada"; barra?: React.ReactNode; publico?: boolean }) {
   const llegada = modo === "llegada";
+  // Función gratis (cupones): sin precios en ninguna parte.
+  const gratis = plano.zonas.every((z) => z.precio === 0);
+  const precioTxt = (p: number) => (gratis ? "" : `, ${usdC(p)}`);
   const [zoom, setZoom] = useState(1);
   const zona = useMemo(() => new Map(plano.zonas.map((z) => [z.id, z])), [plano]);
   // Los bloques se muestran en el orden de su numeración.
@@ -116,7 +121,7 @@ export function MapaButacas({ plano, vigentes, tocables = ["libre"], tocar, modo
                           style={b.e === "libre" && !mia ? { background: z?.color } : undefined}
                           disabled={llegada || !tocables.includes(b.e)}
                           aria-pressed={mia}
-                          aria-label={`Butaca ${b.n}, ${z?.nombre}, ${usdC(z?.precio ?? 0)}, ${estado}${b.r ? ` para ${b.r}` : ""}`}
+                          aria-label={`Butaca ${b.n}, ${z?.nombre}${precioTxt(z?.precio ?? 0)}, ${estado}${b.r ? ` para ${b.r}` : ""}`}
                           title={sala ? `Butaca ${b.n}: ${estado}` : b.e === "bloqueada" ? `Reservada${b.r ? `: ${b.r}` : ""}` : llegada ? `Butaca ${b.n}` : undefined}
                           onClick={() => tocar(b.n)}
                         >{sala ? PERSONA : b.n}</button>
@@ -138,9 +143,15 @@ export function MapaButacas({ plano, vigentes, tocables = ["libre"], tocar, modo
           {plano.zonas.map((z) => <span key={z.id}><i style={{ background: z.color }} />Libre · {z.nombre}</span>)}
           {plano.butacas.some((b) => b.e === "bloqueada") && <span><i className="l-reservada" />Reservada</span>}
         </div>
+      ) : publico ? (
+        <div className="leyenda">
+          {plano.zonas.map((z) => <span key={z.id}><i style={{ background: z.color }} />{gratis ? "Disponible" : `${z.nombre} · ${usdC(z.precio)}`}</span>)}
+          <span><i className="l-mia" />Tu selección</span>
+          <span><i className="l-vendida" />Vendida</span>
+        </div>
       ) : (
         <div className="leyenda">
-          {plano.zonas.map((z) => <span key={z.id}><i style={{ background: z.color }} />{z.nombre} · {usdC(z.precio)}</span>)}
+          {plano.zonas.map((z) => <span key={z.id}><i style={{ background: z.color }} />{gratis ? `${z.nombre} · gratis` : `${z.nombre} · ${usdC(z.precio)}`}</span>)}
           <span><i className="l-mia" />Selección</span>
           <span><i className="l-apartada" />Apartada</span>
           {plano.butacas.some((b) => b.e === "bloqueada") && <span><i className="l-reservada" />Reservada</span>}
@@ -151,21 +162,24 @@ export function MapaButacas({ plano, vigentes, tocables = ["libre"], tocar, modo
   );
 }
 
-export default function PlanoButacas({ funcionId, inicial, max, tasa, tocables = ["libre"], tope }: Props) {
+export default function PlanoButacas({ funcionId, inicial, max, tasa, tocables = ["libre"], tope, publico = false }: Props) {
   const plano = usePlanoVivo(funcionId, inicial);
   const { vigentes, perdidas, total, aviso, tocar } = useSeleccion(plano, { max, tocables, tope });
 
   return (
     <div className="plano-caja">
-      <MapaButacas plano={plano} vigentes={vigentes} tocables={tocables} tocar={tocar} />
+      <MapaButacas plano={plano} vigentes={vigentes} tocables={tocables} tocar={tocar} publico={publico} />
       <div className="plano-resumen" aria-live="polite">
         {perdidas > 0 && <p className="aviso error">{perdidas === 1 ? "Una de tus butacas acaba de ser tomada" : `${perdidas} de tus butacas acaban de ser tomadas`} por otra persona. Elige {perdidas === 1 ? "otra" : "otras"}.</p>}
         {aviso && <p className="aviso error">{aviso}</p>}
         {vigentes.length === 0 ? <p className="tenue">Toca las butacas que quieres.</p> : (
           <p>
             <strong>{vigentes.length === 1 ? "Butaca" : "Butacas"} {[...vigentes].sort((a, b) => a - b).join(", ")}</strong>
-            {" · "}Total <strong>{usdC(total)}</strong>
-            {tasa ? <span className="tenue"> ({bsC(Math.round(total * tasa * 100) / 100)})</span> : null}
+            {plano.zonas.some((z) => z.precio > 0) && <>
+              {" · "}Total <strong>{usdC(total)}</strong>
+              {tasa ? <span className="tenue"> ({bsC(Math.round(total * tasa * 100) / 100)})</span> : null}
+            </>}
+            {max < 2000 && <span className="tenue"> · {vigentes.length} de {max}</span>}
           </p>
         )}
       </div>

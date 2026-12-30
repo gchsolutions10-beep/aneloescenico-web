@@ -93,14 +93,23 @@ export function mensajeRuleta(d: { titulo: string; cuando: string; enlace: strin
 // ---------- Inscripciones ----------
 
 /** Interruptor de inscripciones que maneja la escuela desde el panel. */
-export type Inscripciones = { abierto: boolean; periodo: string; mesInicio: string };
-export const INSCRIPCIONES_INICIAL: Inscripciones = { abierto: false, periodo: "", mesInicio: "" };
+export type Inscripciones = { abierto: boolean; periodo: string; mesInicio: string; diasPago: number };
+export const INSCRIPCIONES_INICIAL: Inscripciones = { abierto: false, periodo: "", mesInicio: "", diasPago: 7 };
 
 export const MAX_HERMANOS = 6;
 
 const MESES_ANIO = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 /** "2027-01" → "enero 2027" */
 export const nombreMes = (m: string) => `${MESES_ANIO[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+
+/** "2026-12" + 2 → "2027-02" */
+export function sumarMeses(periodo: string, n: number): string {
+  const total = Number(periodo.slice(0, 4)) * 12 + Number(periodo.slice(5, 7)) - 1 + n;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
+}
+
+/** Meses que se pueden elegir como primera mensualidad: el actual y los 11 siguientes. */
+export const mesesPrimeraMensualidad = (actual: string) => Array.from({ length: 12 }, (_, i) => sumarMeses(actual, i));
 
 /** Años cumplidos en la fecha de referencia (ambas AAAA-MM-DD). */
 export function edadEn(nacimiento: string, referencia: string): number {
@@ -129,13 +138,14 @@ export function mensajeRenovar(d: { representante: string; alumno: string; perio
 /** Aviso al representante cuando la inscripción (o renovación) queda lista. */
 export function mensajeInscrito(d: {
   representante: string; alumno: string; periodo: string; grupo: string; horario: string; monto: string | null; pagada: boolean;
-  mesInicio: string; correo: string; enlaceClave: string | null; dias: number; ingresar: string | null;
+  mesInicio: string; primeraMensualidad?: string; falta?: string | null; cubierta?: boolean; correo: string; enlaceClave: string | null; dias: number; ingresar: string | null;
 }): string {
   const datos = [
     d.grupo && `Grupo: *${d.grupo}*`,
     d.horario && `Horario: ${d.horario}`,
     d.mesInicio && `Las clases empiezan en ${nombreMes(d.mesInicio)}`,
-    d.monto && `Inscripción: *${d.monto}*${d.pagada ? " (ya pagada)" : ""}`,
+    d.primeraMensualidad && `La primera mensualidad es la de *${nombreMes(d.primeraMensualidad)}*`,
+    d.monto && `Inscripción: *${d.monto}*${d.pagada ? " (ya pagada)" : d.cubierta ? " (no tiene que pagar nada)" : d.falta ? ` (falta ${d.falta})` : ""}`,
   ].filter(Boolean) as string[];
   const lineas = [
     `${d.representante ? `Hola ${d.representante.split(" ")[0]}` : "Hola"}, ¡*${d.alumno}* ya tiene su cupo en A-Nelo Escénico${d.periodo ? ` para el período ${d.periodo}` : ""}!`,

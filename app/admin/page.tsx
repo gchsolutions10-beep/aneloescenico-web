@@ -9,7 +9,7 @@ import type { NombreIcono } from "@/components/panel/iconos";
 import { db, schema } from "@/db";
 import { marcarAppInstalada } from "@/lib/acciones";
 import { getConfig, getCupos } from "@/lib/datos";
-import { hoy, nombrePeriodo, periodoActual } from "@/lib/escuela";
+import { hoy, nombrePeriodo, periodoActual, saldoSql } from "@/lib/escuela";
 import { esDinero, movimientos } from "@/lib/reportes";
 import { exigirAdmin } from "@/lib/sesion";
 import { enlaceWhatsApp, fechaCorta, hora, usd } from "@/lib/util";
@@ -62,7 +62,7 @@ async function InicioAdmin({ searchParams }: Props) {
       SELECT count(*)::int AS total, count(*) FILTER (WHERE estado = 'pagado')::int AS pagadas, count(*) FILTER (WHERE estado = 'por_confirmar')::int AS confirmar
       FROM cargos WHERE tipo = 'mensualidad' AND periodo = ${periodoActual()}`).then((r) => r.rows[0]),
     db().execute<{ id: number; nombre: string; nivel: string | null; telefono: string; rep: string; debe: string }>(sql`
-      SELECT e.id, e.nombres || ' ' || left(e.apellidos, 1) || '.' AS nombre, n.nombre AS nivel, e.rep_telefono AS telefono, e.rep_nombre AS rep, sum(c.monto_usd)::text AS debe
+      SELECT e.id, e.nombres || ' ' || left(e.apellidos, 1) || '.' AS nombre, n.nombre AS nivel, e.rep_telefono AS telefono, e.rep_nombre AS rep, sum(${saldoSql("c")})::text AS debe
       FROM cargos c JOIN estudiantes e ON e.id = c.estudiante_id LEFT JOIN niveles n ON n.id = e.nivel_id
       WHERE c.estado = 'pendiente' AND c.vence_el < ${hoyStr}::date GROUP BY e.id, n.nombre ORDER BY min(c.vence_el) LIMIT 5`).then((r) => r.rows),
   ]);

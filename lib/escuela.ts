@@ -3,11 +3,11 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
-import { and, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { edadEn, INSCRIPCIONES_INICIAL, MAX_HERMANOS, mensajeInscrito, monto, type Inscripciones } from "./util";
+import { edadEn, INSCRIPCIONES_INICIAL, MAX_HERMANOS, mensajeInscrito, mesesPrimeraMensualidad, monto, sumarMeses, type Inscripciones, usd } from "./util";
 
-const { estudiantes, cargos, reportesPago, niveles } = schema;
+const { estudiantes, cargos, reportesPago, niveles, abonos } = schema;
 type Tx = Parameters<Parameters<ReturnType<typeof db>["transaction"]>[0]>[0];
 
 /** Error con un mensaje pensado para mostrárselo a la persona. */
@@ -18,6 +18,43 @@ export const METODOS_ESCUELA: Record<string, string> = { pago_movil: "Pago Móvi
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const n2 = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
+// El dinero se calcula en centavos enteros para no arrastrar errores de redondeo.
+const aCentavos = (v: string | number) => Math.round(Number(v) * 100);
+const deCentavos = (c: number) => (c / 100).toFixed(2);
+const enDolares = (c: number) => usd(c / 100);
+const masDias = (fecha: string, dias: number) => new Date(Date.parse(`${fecha}T12:00:00Z`) + dias * 86400_000).toISOString().slice(0, 10);
+
+// ---------- Saldo de un cargo ----------
+// Saldo = monto − perdonado − abonos confirmados. Toda pantalla y reporte usa estos dos fragmentos.
+// `alias` es el nombre de la tabla cargos dentro de la consulta (nunca un dato del usuario).
+
+/** Dinero ya abonado a un cargo. */
+export const abonadoSql = (alias = "cargos") => sql.raw(`coalesce((SELECT sum(ab.monto_usd) FROM abonos ab WHERE ab.cargo_id = ${alias}.id), 0)`);
+/** Lo que falta por pagar. Un cargo pagado o anulado no debe nada. */
+export const saldoSql = (alias = "cargos") => sql.raw(`(CASE WHEN ${alias}.estado IN ('pagado', 'anulado') THEN 0 ELSE greatest(0, ${alias}.monto_usd - ${alias}.perdonado_usd - coalesce((SELECT sum(ab.monto_usd) FROM abonos ab WHERE ab.cargo_id = ${alias}.id), 0)) END)::numeric(10,2)`);
+
+/** Cargos con lo abonado y lo que falta de cada uno. */
+export function cargosConSaldo(tx: Tx | ReturnType<typeof db> = db()) {
+  return tx.select({ ...getTableColumns(cargos), abonado: sql<string>`${abonadoSql()}`, saldo: sql<string>`${saldoSql()}` }).from(cargos);
+}
+
+/** Recibos de cada cargo (para la ficha y el portal). */
+export async function abonosDe(cargoIds: number[]) {
+  if (cargoIds.length === 0) return [];
+  return db().select({ cargoId: abonos.cargoId, reporteId: abonos.reporteId, monto: abonos.montoUsd, recibo: reportesPago.numeroRecibo })
+    .from(abonos).innerJoin(reportesPago, eq(abonos.reporteId, reportesPago.id)).where(inArray(abonos.cargoId, cargoIds)).orderBy(abonos.id);
+}
+
+/**
+ * Crea el abono de los cargos pagados que no lo tengan: un pago confirmado por la versión anterior
+ * mientras se publicaba esta. Se puede repetir sin efecto.
+ */
+export async function completarAbonos(): Promise<void> {
+  await db().execute(sql`INSERT INTO abonos (reporte_id, cargo_id, monto_usd, creado_el)
+    SELECT c.reporte_id, c.id, c.monto_usd, coalesce(r.confirmado_el, now()) FROM cargos c JOIN reportes_pago r ON r.id = c.reporte_id
+    WHERE c.estado = 'pagado' AND r.estado = 'confirmado' AND c.perdonado_usd = 0 AND c.monto_usd > 0
+      AND NOT EXISTS (SELECT 1 FROM abonos a WHERE a.cargo_id = c.id)`);
+}
 
 /** Fecha de hoy en Venezuela (UTC-4), como AAAA-MM-DD. */
 export const hoy = () => new Date(Date.now() - 4 * 3600_000).toISOString().slice(0, 10);
@@ -46,14 +83,14 @@ export function venceMensualidad(periodo: string, dia: number): string {
  * Crea la mensualidad del período para cada estudiante activo que aún no la tenga.
  * Se puede llamar las veces que sea: nunca duplica (restricción única por estudiante y período).
  */
-export async function generarMensualidades(periodo: string, diaVencimiento: number, tx: Tx | ReturnType<typeof db> = db(), soloEstudiante?: number): Promise<number> {
+export async function generarMensualidades(periodo: string, diaVencimiento: number, tx: Tx | ReturnType<typeof db> = db(), soloEstudiante?: number, adelanto = false): Promise<number> {
   const r = await tx.execute(sql`
     INSERT INTO cargos (estudiante_id, tipo, concepto, periodo, monto_usd, vence_el)
     SELECT e.id, 'mensualidad', ${`Mensualidad ${nombrePeriodo(periodo)} · `} || n.nombre, ${periodo},
            round(n.monto_mensualidad * (100 - e.beca_pct) / 100.0, 2), ${venceMensualidad(periodo, diaVencimiento)}::date
     FROM estudiantes e JOIN niveles n ON n.id = e.nivel_id
     WHERE e.estado = 'activo' AND n.monto_mensualidad > 0 AND e.beca_pct < 100
-      AND (e.fecha_ingreso IS NULL OR to_char(e.fecha_ingreso, 'YYYY-MM') <= ${periodo})
+      ${adelanto ? sql`` : sql`AND (e.fecha_ingreso IS NULL OR to_char(e.fecha_ingreso, 'YYYY-MM') <= ${periodo})`}
       ${soloEstudiante ? sql`AND e.id = ${soloEstudiante}` : sql``}
     ON CONFLICT (estudiante_id, tipo, periodo) DO NOTHING`);
   return r.rowCount ?? 0;
@@ -64,11 +101,17 @@ export async function generarMensualidades(periodo: string, diaVencimiento: numb
 /** Lee el interruptor directo de la base (sin caché): es lo que decide si se acepta un envío. */
 export async function leerInscripciones(tx: Tx | ReturnType<typeof db> = db()): Promise<Inscripciones> {
   const [fila] = await tx.select().from(schema.configuracion).where(eq(schema.configuracion.clave, "inscripciones"));
-  return { ...INSCRIPCIONES_INICIAL, ...((fila?.valor as Partial<Inscripciones>) ?? {}) };
+  const valor = { ...INSCRIPCIONES_INICIAL, ...((fila?.valor as Partial<Inscripciones>) ?? {}) };
+  if (!diasValidos(valor.diasPago)) valor.diasPago = INSCRIPCIONES_INICIAL.diasPago;
+  return valor;
 }
 
-export async function guardarInscripciones(d: Inscripciones): Promise<void> {
-  const valor = { abierto: d.abierto, periodo: d.periodo.trim(), mesInicio: d.mesInicio.trim() };
+const diasValidos = (n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 60;
+
+export async function guardarInscripciones(d: Omit<Inscripciones, "diasPago"> & { diasPago?: number }): Promise<void> {
+  const diasPago = d.diasPago ?? (await leerInscripciones()).diasPago;
+  if (!diasValidos(diasPago)) throw new ErrorEscuela("Los días para pagar la inscripción van de 0 a 60.");
+  const valor = { abierto: d.abierto, periodo: d.periodo.trim(), mesInicio: d.mesInicio.trim(), diasPago };
   if (valor.periodo && !/^[\p{L}\p{N} ./-]{2,20}$/u.test(valor.periodo)) throw new ErrorEscuela('El nombre del período debe ser corto, por ejemplo "2027".');
   if (valor.mesInicio && !/^20\d\d-(0[1-9]|1[0-2])$/.test(valor.mesInicio)) throw new ErrorEscuela("Elige el mes de inicio de clases (año y mes, por ejemplo 2027-01).");
   if (valor.abierto && (!valor.periodo || !valor.mesInicio)) throw new ErrorEscuela("Para abrir las inscripciones escribe el nombre del período y el mes en que empiezan las clases.");
@@ -77,6 +120,19 @@ export async function guardarInscripciones(d: Inscripciones): Promise<void> {
 
 /** Desde cuándo cuenta quien se inscribe hoy: el primer día del mes de inicio si aún no llega; si no, hoy. */
 export const inicioDeClases = (i: Pick<Inscripciones, "mesInicio">) => (i.mesInicio > periodoActual() ? `${i.mesInicio}-01` : hoy());
+
+/** Primera mensualidad que viene puesta al aprobar: el mes de inicio si es futuro; si no, el actual. */
+export const primeraMensualidadSugerida = (i: Pick<Inscripciones, "mesInicio">) => {
+  const actual = periodoActual();
+  return mesesPrimeraMensualidad(actual).includes(i.mesInicio) ? i.mesInicio : actual;
+};
+
+/** Revisa el mes elegido como primera mensualidad. Vacío = el sugerido. */
+function primeraElegida(elegida: string | undefined, i: Inscripciones): string {
+  if (!elegida) return i.mesInicio > periodoActual() ? i.mesInicio : periodoActual();
+  if (!mesesPrimeraMensualidad(periodoActual()).includes(elegida)) throw new ErrorEscuela("Elige la primera mensualidad: desde este mes hasta 11 meses después.");
+  return elegida;
+}
 
 /** Fecha con la que se calcula la edad de un solicitante. */
 export const fechaDeEdad = (i: Pick<Inscripciones, "mesInicio">) => (i.mesInicio ? `${i.mesInicio}-01` : hoy());
@@ -182,7 +238,7 @@ export async function avisoInscripcion(estudianteId: number, base: string): Prom
   const [[n], [u], [cargo], cfg] = await Promise.all([
     e.nivelId ? db().select().from(niveles).where(eq(niveles.id, e.nivelId)) : [],
     e.representanteId ? db().select().from(usuarios).where(eq(usuarios.id, e.representanteId)) : [],
-    db().select().from(cargos).where(and(eq(cargos.estudianteId, e.id), eq(cargos.tipo, "inscripcion"), ne(cargos.estado, "anulado"))).orderBy(desc(cargos.id)).limit(1),
+    cargosConSaldo().where(and(eq(cargos.estudianteId, e.id), eq(cargos.tipo, "inscripcion"), ne(cargos.estado, "anulado"))).orderBy(desc(cargos.id)).limit(1),
     leerInscripciones(),
   ]);
   let enlaceClave: string | null = null;
@@ -193,11 +249,19 @@ export async function avisoInscripcion(estudianteId: number, base: string): Prom
     enlaceClave = `${base}/ingresar/crear-clave#${token}`;
   }
   const vigente = cargo && (!e.periodoInscripcion || cargo.periodo === e.periodoInscripcion) ? cargo : null;
+  const falta = vigente ? aCentavos(vigente.saldo) : 0;
+  const sinDeuda = Boolean(vigente) && falta === 0;
+  const actual = periodoActual();
+  // El mes que se le dice es el de ese alumno, que puede no ser el de inicio de clases de la escuela.
+  const primera = e.fechaIngreso?.slice(0, 7) ?? "";
+  const propia = primera > actual ? primera !== cfg.mesInicio : primera === actual && cfg.mesInicio > actual;
   const texto = mensajeInscrito({
     representante: e.repNombre, alumno: `${e.nombres} ${e.apellidos}`, periodo: e.periodoInscripcion,
     grupo: n?.nombre ?? "", horario: n?.horario ?? "",
-    monto: monto(vigente?.montoUsd ?? null), pagada: vigente?.estado === "pagado",
-    mesInicio: cfg.mesInicio > periodoActual() ? cfg.mesInicio : "",
+    monto: monto(vigente?.montoUsd ?? null), pagada: sinDeuda && aCentavos(vigente!.perdonadoUsd) === 0,
+    cubierta: sinDeuda && aCentavos(vigente!.perdonadoUsd) > 0,
+    falta: vigente && falta > 0 && falta < aCentavos(vigente.montoUsd) ? enDolares(falta) : null,
+    mesInicio: !propia && cfg.mesInicio > actual ? cfg.mesInicio : "", primeraMensualidad: propia ? primera : "",
     correo: u?.correo ?? "", enlaceClave, dias: DIAS_ENLACE, ingresar: u && !enlaceClave ? `${base}/ingresar` : null,
   });
   return { telefono: e.repTelefono, texto };
@@ -232,9 +296,9 @@ async function cargoInscripcion(tx: Tx, estudianteId: number, n: typeof niveles.
 
 /**
  * Admite una solicitud en el grupo elegido: el estudiante queda activo, con su cargo de inscripción y la cuenta
- * del representante. La primera mensualidad es la del mes en que empiezan las clases (la genera el cron si es futuro).
+ * del representante. `primera` es el mes de su primera mensualidad (si es futuro, la genera el cron).
  */
-export async function aprobarInscripcion(estudianteId: number, diaVencimiento: number, nivelElegido?: number) {
+export async function aprobarInscripcion(estudianteId: number, diaVencimiento: number, nivelElegido?: number, primera?: string) {
   await db().transaction(async (tx) => {
     const [e] = await tx.select().from(estudiantes).where(eq(estudiantes.id, estudianteId)).for("update");
     if (!e || e.estado !== "solicitud") throw new ErrorEscuela("Esta solicitud ya fue atendida.");
@@ -242,16 +306,20 @@ export async function aprobarInscripcion(estudianteId: number, diaVencimiento: n
     const [n] = nivelId ? await tx.select().from(niveles).where(eq(niveles.id, nivelId)) : [];
     if (!n) throw new ErrorEscuela("Elige el grupo antes de aprobar.");
     const cfg = await leerInscripciones(tx);
-    const inicio = inicioDeClases(cfg);
+    const mes = primeraElegida(primera, cfg);
+    const inicio = mes > periodoActual() ? `${mes}-01` : hoy();
     await tx.update(estudiantes).set({ estado: "activo", nivelId: n.id, fechaIngreso: inicio, periodoInscripcion: cfg.periodo }).where(eq(estudiantes.id, e.id));
     await vincularRepresentante(tx, e);
-    await cargoInscripcion(tx, e.id, n, cfg.periodo, hoy());
+    await cargoInscripcion(tx, e.id, n, cfg.periodo, masDias(hoy(), cfg.diasPago));
     if (inicio <= hoy()) await generarMensualidades(periodoActual(), diaVencimiento, tx, e.id);
   });
 }
 
-/** Renueva a un alumno (o a uno retirado que regresa) para el período configurado. No toca sus pagos anteriores. */
-export async function renovarEstudiante(estudianteId: number, nivelId: number, diaVencimiento: number) {
+/**
+ * Renueva a un alumno (o a uno retirado que regresa) para el período configurado. No toca sus pagos anteriores.
+ * `primera` vacía en un alumno activo significa "sin cambios": sigue pagando como venía.
+ */
+export async function renovarEstudiante(estudianteId: number, nivelId: number, diaVencimiento: number, primera?: string) {
   await db().transaction(async (tx) => {
     const cfg = await leerInscripciones(tx);
     if (!cfg.periodo) throw new ErrorEscuela("Primero escribe el nombre del período en Inscripciones.");
@@ -262,17 +330,16 @@ export async function renovarEstudiante(estudianteId: number, nivelId: number, d
     if (e.periodoInscripcion === cfg.periodo || (previo && e.estado === "activo")) throw new ErrorEscuela(`${e.nombres} ya está inscrito en el período ${cfg.periodo}.`);
     const [n] = await tx.select().from(niveles).where(eq(niveles.id, nivelId || e.nivelId || 0));
     if (!n) throw new ErrorEscuela("Elige el grupo antes de renovar.");
-    const inicio = inicioDeClases(cfg);
-    // Al que regresa no se le cobran los meses antes de que empiecen las clases.
     const regresa = e.estado === "retirado";
-    await tx.update(estudiantes).set({
-      estado: "activo", nivelId: n.id, periodoInscripcion: cfg.periodo,
-      ...(regresa && (inicio > hoy() || !e.fechaIngreso) ? { fechaIngreso: inicio } : {}),
-    }).where(eq(estudiantes.id, e.id));
+    // Al que regresa no se le cobran los meses antes de su primera mensualidad.
+    const mes = regresa || primera ? primeraElegida(primera, cfg) : "";
+    let fechaIngreso: string | undefined;
+    if (mes > periodoActual()) fechaIngreso = `${mes}-01`;
+    else if (mes && (!e.fechaIngreso || e.fechaIngreso.slice(0, 7) > mes)) fechaIngreso = hoy();
+    await tx.update(estudiantes).set({ estado: "activo", nivelId: n.id, periodoInscripcion: cfg.periodo, ...(fechaIngreso ? { fechaIngreso } : {}) }).where(eq(estudiantes.id, e.id));
     await vincularRepresentante(tx, e);
-    // Siete días para pagar: renovar a todos a la vez no debe dejarlos en mora al día siguiente.
-    await cargoInscripcion(tx, e.id, n, cfg.periodo, new Date(Date.parse(`${hoy()}T12:00:00Z`) + 7 * 86400_000).toISOString().slice(0, 10));
-    if (regresa && inicio <= hoy()) await generarMensualidades(periodoActual(), diaVencimiento, tx, e.id);
+    await cargoInscripcion(tx, e.id, n, cfg.periodo, masDias(hoy(), cfg.diasPago));
+    if (mes === periodoActual()) await generarMensualidades(mes, diaVencimiento, tx, e.id);
   });
 }
 
@@ -280,58 +347,242 @@ export async function rechazarInscripcion(estudianteId: number, motivo: string) 
   await db().update(estudiantes).set({ estado: "rechazado", notas: motivo }).where(and(eq(estudiantes.id, estudianteId), eq(estudiantes.estado, "solicitud")));
 }
 
+// ---------- Pagos ----------
+// Un pago puede cubrir un cargo completo o una parte, y repartirse entre varios (también de hermanos).
+// Los abonos se crean solo al confirmar; mientras un pago está reportado los cargos quedan "por_confirmar".
+
 export type PagoEscuela = {
   usuarioId: number; cargoIds: number[]; metodo: string; referencia: string; capturaUrl: string | null; tasa: number | null;
+  /** Lo que la familia dice que pagó, si fue menos que la suma de lo marcado. */
+  montoUsd?: string | number | null;
   /** true cuando lo registra el equipo: puede cobrar cualquier cargo y usar efectivo o punto. */
   esEquipo: boolean;
 };
 
-/** Registra un pago que cubre uno o más cargos. Devuelve el id del reporte. */
+/** A qué se aplica una parte del dinero: un cargo que ya existe, o una mensualidad que se adelanta. */
+export type Linea = { cargoId?: number; estudianteId?: number; periodo?: string; montoUsd: string | number; perdonar?: boolean; nota?: string };
+export type Reparto = { recibido: string | number; lineas: Linea[] };
+
+/** Convierte lo escrito ("10", "10,50") en centavos. */
+function leerMonto(v: unknown): number {
+  const t = String(v ?? "").trim().replace(",", ".");
+  if (!/^\d{1,7}(\.\d{1,2})?$/.test(t)) throw new ErrorEscuela("Revisa los montos: escribe números como 10 o 10,50.");
+  return aCentavos(t);
+}
+
+function revisarMetodo(metodo: string, referencia: string, esEquipo: boolean) {
+  const permitidos = esEquipo ? ["pago_movil", "transferencia", "efectivo", "punto"] : ["pago_movil", "transferencia"];
+  if (!permitidos.includes(metodo)) throw new ErrorEscuela("Elige un método de pago.");
+  const conReferencia = metodo === "pago_movil" || metodo === "transferencia";
+  const ref = referencia.replace(/\s/g, "");
+  if (conReferencia && !/^\d{4,20}$/.test(ref)) throw new ErrorEscuela("Escribe el número de referencia del pago (solo dígitos, al menos los últimos 4).");
+  return conReferencia ? ref : "";
+}
+
+async function sinReferenciaRepetida(tx: Tx, ref: string, metodo: string) {
+  if (!ref) return;
+  const [repetida] = await tx.select({ id: reportesPago.id }).from(reportesPago).where(and(eq(reportesPago.referencia, ref), eq(reportesPago.metodo, metodo), inArray(reportesPago.estado, ["reportado", "confirmado"]))).limit(1);
+  if (repetida) throw new ErrorEscuela("Esa referencia ya fue reportada en otro pago. Revisa el número.");
+}
+
+/** Bloquea los cargos (FOR UPDATE, en orden para no trabarse entre sí) y luego calcula su saldo con lo ya guardado. */
+async function bloquearCargos(tx: Tx, ids: number[]) {
+  if (ids.length === 0) return [];
+  const orden = [...ids].sort((a, b) => a - b);
+  await tx.select({ id: cargos.id }).from(cargos).where(inArray(cargos.id, orden)).orderBy(cargos.id).for("update");
+  // En una consulta aparte: así ve los abonos que confirmó quien tenía el bloqueo.
+  return cargosConSaldo(tx).where(inArray(cargos.id, orden)).orderBy(cargos.venceEl, cargos.id);
+}
+
+/** Reparte un monto entre cargos, del más antiguo al más nuevo. */
+function repartirEnOrden(filas: { id: number; saldo: string }[], total: number): Linea[] {
+  let queda = total;
+  return filas.map((c) => {
+    const va = Math.min(queda, aCentavos(c.saldo));
+    queda -= va;
+    return { cargoId: c.id, montoUsd: deCentavos(va) };
+  });
+}
+
+/** Registra un pago reportado (o cobrado completo por el equipo). Devuelve el id del reporte. */
 export async function reportarPagoEscuela(p: PagoEscuela): Promise<number> {
   const ids = [...new Set(p.cargoIds.filter((n) => Number.isInteger(n) && n > 0))];
   if (ids.length === 0) throw new ErrorEscuela("Marca al menos un cargo para pagar.");
-  const permitidos = p.esEquipo ? ["pago_movil", "transferencia", "efectivo", "punto"] : ["pago_movil", "transferencia"];
-  if (!permitidos.includes(p.metodo)) throw new ErrorEscuela("Elige un método de pago.");
-  const conReferencia = p.metodo === "pago_movil" || p.metodo === "transferencia";
-  const ref = p.referencia.replace(/\s/g, "");
-  if (conReferencia && !/^\d{4,20}$/.test(ref)) throw new ErrorEscuela("Escribe el número de referencia del pago (solo dígitos, al menos los últimos 4).");
+  const ref = revisarMetodo(p.metodo, p.referencia, p.esEquipo);
 
   return db().transaction(async (tx) => {
-    const filas = await tx.select({ c: cargos, e: estudiantes }).from(cargos).innerJoin(estudiantes, eq(cargos.estudianteId, estudiantes.id))
-      .where(and(inArray(cargos.id, ids), eq(cargos.estado, "pendiente"))).for("update", { of: cargos });
-    if (filas.length !== ids.length) throw new ErrorEscuela("Alguno de los cargos ya fue pagado o reportado. Actualiza la página.");
-    if (!p.esEquipo && filas.some((f) => f.e.representanteId !== p.usuarioId)) throw new ErrorEscuela("Solo puedes pagar los cargos de tus estudiantes.");
-    if (conReferencia) {
-      const [repetida] = await tx.select({ id: reportesPago.id }).from(reportesPago).where(and(eq(reportesPago.referencia, ref), eq(reportesPago.metodo, p.metodo), inArray(reportesPago.estado, ["reportado", "confirmado"]))).limit(1);
-      if (repetida) throw new ErrorEscuela("Esa referencia ya fue reportada en otro pago. Revisa el número.");
-    }
-    const total = filas.reduce((s, f) => s + Number(f.c.montoUsd), 0);
+    const filas = await bloquearCargos(tx, ids);
+    if (filas.length !== ids.length || filas.some((c) => c.estado !== "pendiente" || aCentavos(c.saldo) <= 0)) throw new ErrorEscuela("Alguno de los cargos ya fue pagado o reportado. Actualiza la página.");
+    const alumnos = await tx.select().from(estudiantes).where(inArray(estudiantes.id, filas.map((c) => c.estudianteId)));
+    const alumno = (id: number) => alumnos.find((a) => a.id === id)!;
+    if (!p.esEquipo && alumnos.some((a) => a.representanteId !== p.usuarioId)) throw new ErrorEscuela("Solo puedes pagar los cargos de tus estudiantes.");
+    await sinReferenciaRepetida(tx, ref, p.metodo);
+    const total = filas.reduce((s, c) => s + aCentavos(c.saldo), 0);
+    const pagado = p.montoUsd == null || String(p.montoUsd).trim() === "" ? total : leerMonto(p.montoUsd);
+    if (pagado <= 0) throw new ErrorEscuela("Escribe cuánto pagaste.");
+    if (pagado > total) throw new ErrorEscuela(`Lo marcado suma ${enDolares(total)}. Si pagaste más, marca también los otros cargos.`);
     const [r] = await tx.insert(reportesPago).values({
-      usuarioId: p.usuarioId, metodo: p.metodo, referencia: conReferencia ? ref : "", montoUsd: n2(total),
-      tasa: p.tasa ? p.tasa.toFixed(4) : null, montoBs: p.tasa ? n2(total * p.tasa) : null, capturaUrl: p.capturaUrl,
-      detalle: filas.map((f) => ({ estudiante: `${f.e.nombres} ${f.e.apellidos}`, concepto: f.c.concepto, monto: Number(f.c.montoUsd) })),
+      usuarioId: p.usuarioId, metodo: p.metodo, referencia: ref, montoUsd: deCentavos(pagado),
+      tasa: p.tasa ? p.tasa.toFixed(4) : null, montoBs: p.tasa ? n2((pagado / 100) * p.tasa) : null, capturaUrl: p.capturaUrl,
+      detalle: filas.map((c) => ({ estudiante: `${alumno(c.estudianteId).nombres} ${alumno(c.estudianteId).apellidos}`, concepto: c.concepto, monto: aCentavos(c.saldo) / 100 })),
     }).returning();
     await tx.update(cargos).set({ estado: "por_confirmar", reporteId: r.id }).where(inArray(cargos.id, ids));
     // Lo que cobra el equipo en persona no necesita una segunda revisión.
-    if (p.esEquipo) await confirmar(tx, r.id, p.usuarioId);
+    if (p.esEquipo) await aplicar(tx, r, p.usuarioId, pagado, repartirEnOrden(filas, pagado), alumnos.map((a) => a.id), 0);
     return r.id;
   });
 }
 
-async function confirmar(tx: Tx, reporteId: number, usuarioId: number) {
-  const [r] = await tx.select().from(reportesPago).where(eq(reportesPago.id, reporteId)).for("update");
-  if (!r || r.estado !== "reportado") throw new ErrorEscuela("Este pago ya fue atendido.");
+/** El estudiante y sus hermanos (mismo representante). */
+async function familiaDe(tx: Tx | ReturnType<typeof db>, estudianteIds: number[], representanteId: number | null = null) {
+  const base = estudianteIds.length ? await tx.select().from(estudiantes).where(inArray(estudiantes.id, estudianteIds)) : [];
+  const reps = [...new Set([...base.map((e) => e.representanteId), representanteId].filter((x): x is number => x != null))];
+  const hermanos = reps.length ? await tx.select().from(estudiantes).where(inArray(estudiantes.representanteId, reps)) : [];
+  return [...new Set([...estudianteIds, ...hermanos.map((e) => e.id)])];
+}
+
+/** Estudiantes a los que se puede aplicar un pago reportado. */
+export async function familiaDelReporte(reporteId: number, usuarioId: number | null): Promise<number[]> {
+  const suyos = await db().select({ id: cargos.estudianteId }).from(cargos).where(eq(cargos.reporteId, reporteId));
+  const [u] = usuarioId ? await db().select({ rol: schema.usuarios.rol }).from(schema.usuarios).where(eq(schema.usuarios.id, usuarioId)) : [];
+  return familiaDe(db(), suyos.map((s) => s.id), u?.rol === "representante" ? usuarioId : null);
+}
+
+export const familiaDelEstudiante = (estudianteId: number) => familiaDe(db(), [estudianteId]);
+
+/** Mensualidades que se pueden adelantar: los 12 meses siguientes que aún no tiene. */
+export async function opcionesDeAdelanto(estudianteIds: number[]) {
+  if (estudianteIds.length === 0) return [];
+  const [alumnos, ya] = await Promise.all([
+    db().select({ e: estudiantes, n: niveles }).from(estudiantes).innerJoin(niveles, eq(estudiantes.nivelId, niveles.id)).where(and(inArray(estudiantes.id, estudianteIds), eq(estudiantes.estado, "activo"))).orderBy(estudiantes.id),
+    db().select({ id: cargos.estudianteId, periodo: cargos.periodo }).from(cargos).where(and(inArray(cargos.estudianteId, estudianteIds), eq(cargos.tipo, "mensualidad"), ne(cargos.estado, "anulado"))),
+  ]);
+  return alumnos.flatMap(({ e, n }) => {
+    // Mismo cálculo que generarMensualidades: monto del grupo menos la beca, redondeado al centavo.
+    const centavos = Math.round((aCentavos(n.montoMensualidad ?? 0) * (100 - e.becaPct)) / 100);
+    const meses = Array.from({ length: 12 }, (_, i) => sumarMeses(periodoActual(), i + 1)).filter((m) => !ya.some((c) => c.id === e.id && c.periodo === m));
+    return centavos > 0 && meses.length ? [{ estudianteId: e.id, nombre: `${e.nombres} ${e.apellidos}`, centavos, meses: meses.map((m) => ({ periodo: m, nombre: nombrePeriodo(m) })) }] : [];
+  });
+}
+
+/** Crea (o recupera, si se había anulado) la mensualidad de un mes futuro para un solo estudiante. */
+async function adelantarMes(tx: Tx, estudianteId: number, periodo: string, diaVencimiento: number): Promise<number> {
+  if (!Array.from({ length: 12 }, (_, i) => sumarMeses(periodoActual(), i + 1)).includes(periodo)) throw new ErrorEscuela("Solo se pueden adelantar los 12 meses siguientes.");
+  const creada = await generarMensualidades(periodo, diaVencimiento, tx, estudianteId, true);
+  const [c] = await tx.select().from(cargos).where(and(eq(cargos.estudianteId, estudianteId), eq(cargos.tipo, "mensualidad"), eq(cargos.periodo, periodo))).for("update");
+  if (!c) throw new ErrorEscuela("A este estudiante no se le puede adelantar la mensualidad (revisa su estado, grupo y beca).");
+  if (!creada) {
+    if (c.estado !== "anulado") throw new ErrorEscuela(`La mensualidad de ${nombrePeriodo(periodo)} ya existe. Actualiza la página y márcala en la lista.`);
+    await tx.update(cargos).set({ estado: "pendiente", reporteId: null }).where(eq(cargos.id, c.id));
+  }
+  return c.id;
+}
+
+/**
+ * Confirma un pago: crea los abonos, deja cada cargo pagado o con su saldo pendiente (o perdonado) y emite
+ * el recibo. La suma repartida debe ser exactamente lo recibido; el navegador no decide ningún saldo.
+ */
+async function aplicar(tx: Tx, r: typeof reportesPago.$inferSelect, usuarioId: number, recibido: number, lineas: Linea[], familia: number[], diaVencimiento: number) {
+  if (recibido <= 0) throw new ErrorEscuela("Escribe cuánto dinero recibiste.");
+  const pedidas: { id: number; va: number; perdonar: boolean; nota: string }[] = [];
+  for (const l of lineas) {
+    const va = leerMonto(l.montoUsd);
+    let id = Number(l.cargoId) || 0;
+    if (!id) {
+      // Un mes adelantado solo se crea si recibe dinero.
+      if (va <= 0) continue;
+      if (!familia.includes(Number(l.estudianteId))) throw new ErrorEscuela("Ese estudiante no es de esta familia.");
+      id = await adelantarMes(tx, Number(l.estudianteId), String(l.periodo ?? ""), diaVencimiento);
+    }
+    if (pedidas.some((p) => p.id === id)) throw new ErrorEscuela("Hay un cargo repetido en el reparto.");
+    pedidas.push({ id, va, perdonar: Boolean(l.perdonar), nota: String(l.nota ?? "").trim().slice(0, 300) });
+  }
+  const suyos = await tx.select({ id: cargos.id }).from(cargos).where(eq(cargos.reporteId, r.id));
+  const reportados = await tx.select({ id: cargos.id }).from(cargos).where(and(eq(cargos.reporteId, r.id), eq(cargos.estado, "por_confirmar")));
+  const filas = await bloquearCargos(tx, [...new Set([...pedidas.map((p) => p.id), ...suyos.map((s) => s.id)])]);
+  const alumnos = await tx.select().from(estudiantes).where(inArray(estudiantes.id, filas.map((c) => c.estudianteId).concat(0)));
+
+  const aplicadas = pedidas.map((p) => {
+    const c = filas.find((x) => x.id === p.id);
+    if (!c || !familia.includes(c.estudianteId)) throw new ErrorEscuela("Uno de los cargos no es de esta familia.");
+    const libre = c.estado === "pendiente" || (c.estado === "por_confirmar" && c.reporteId === r.id);
+    const saldo = aCentavos(c.saldo);
+    if (!libre || saldo <= 0) throw new ErrorEscuela(`“${c.concepto}” ya fue pagado o está en otro pago. Actualiza la página.`);
+    if (p.va > saldo) throw new ErrorEscuela(`A “${c.concepto}” le faltan ${enDolares(saldo)}: no puedes aplicarle más.`);
+    return { ...p, c, queda: saldo - p.va };
+  });
+  const suma = aplicadas.reduce((s, a) => s + a.va, 0);
+  if (suma < recibido) throw new ErrorEscuela(`Sobran ${enDolares(recibido - suma)}: aplícalos a otro cargo o adelanta un mes.`);
+  if (suma > recibido) throw new ErrorEscuela(`Estás aplicando ${enDolares(suma - recibido)} más de lo recibido.`);
+
+  // Los cargos que este pago reportado deja de cubrir vuelven a estar pendientes.
+  const sueltos = reportados.map((s) => s.id).filter((id) => !aplicadas.some((a) => a.id === id && (a.va > 0 || a.perdonar)));
+  if (sueltos.length) await tx.update(cargos).set({ estado: "pendiente", reporteId: null }).where(inArray(cargos.id, sueltos));
+
+  const detalle: typeof r.detalle = [];
+  for (const a of aplicadas) {
+    if (a.va === 0 && !a.perdonar) continue;
+    const perdona = a.perdonar ? a.queda : 0;
+    const queda = a.queda - perdona;
+    const perdonado = aCentavos(a.c.perdonadoUsd) + perdona;
+    if (a.va > 0) await tx.insert(abonos).values({ reporteId: r.id, cargoId: a.id, montoUsd: deCentavos(a.va) });
+    await tx.update(cargos).set({
+      estado: queda === 0 ? "pagado" : "pendiente", reporteId: queda === 0 && a.va > 0 ? r.id : null,
+      ...(perdona > 0 ? { perdonadoUsd: deCentavos(perdonado), perdonNota: a.nota, perdonadoPor: usuarioId, perdonadoEl: new Date() } : {}),
+    }).where(eq(cargos.id, a.id));
+    if (a.va === 0) continue;
+    const e = alumnos.find((x) => x.id === a.c.estudianteId)!;
+    detalle.push({
+      estudiante: `${e.nombres} ${e.apellidos}`, concepto: a.c.concepto, monto: a.va / 100,
+      ...(a.va < aCentavos(a.c.montoUsd) ? { abono: true } : {}),
+      ...(queda > 0 ? { queda: queda / 100 } : {}),
+      ...(perdonado > 0 ? { descuento: perdonado / 100 } : {}),
+    });
+  }
+
+  const corregido = aCentavos(r.montoUsd) !== recibido;
   // El número de recibo sale de una secuencia: correlativo y sin repetidos aunque se confirmen dos a la vez.
-  await tx.execute(sql`UPDATE reportes_pago SET estado = 'confirmado', revisado_por = ${usuarioId}, confirmado_el = now(), numero_recibo = nextval('recibos_seq') WHERE id = ${reporteId}`);
-  await tx.update(cargos).set({ estado: "pagado" }).where(eq(cargos.reporteId, reporteId));
+  await tx.execute(sql`UPDATE reportes_pago SET estado = 'confirmado', revisado_por = ${usuarioId}, confirmado_el = now(), numero_recibo = nextval('recibos_seq') WHERE id = ${r.id}`);
+  await tx.update(reportesPago).set({
+    detalle, montoUsd: deCentavos(recibido),
+    ...(corregido ? { montoReportadoUsd: r.montoUsd, montoBs: r.tasa ? n2((recibido / 100) * Number(r.tasa)) : null } : {}),
+  }).where(eq(reportesPago.id, r.id));
 }
 
-/** El equipo verificó el pago: los cargos quedan pagados y se emite el recibo. */
-export async function confirmarReporte(reporteId: number, usuarioId: number) {
-  await db().transaction((tx) => confirmar(tx, reporteId, usuarioId));
+/** Cobro hecho en la escuela, repartido como diga el equipo. Devuelve el id del recibo. */
+export async function cobrarPago(p: { usuarioId: number; estudianteId: number; metodo: string; referencia: string; tasa: number | null; diaVencimiento: number; reparto: Reparto }): Promise<number> {
+  const ref = revisarMetodo(p.metodo, p.referencia, true);
+  const recibido = leerMonto(p.reparto.recibido);
+  return db().transaction(async (tx) => {
+    const familia = await familiaDe(tx, [p.estudianteId]);
+    await sinReferenciaRepetida(tx, ref, p.metodo);
+    const [r] = await tx.insert(reportesPago).values({
+      usuarioId: p.usuarioId, metodo: p.metodo, referencia: ref, montoUsd: deCentavos(recibido),
+      tasa: p.tasa ? p.tasa.toFixed(4) : null, montoBs: p.tasa ? n2((recibido / 100) * p.tasa) : null, detalle: [],
+    }).returning();
+    await aplicar(tx, r, p.usuarioId, recibido, p.reparto.lineas, familia, p.diaVencimiento);
+    return r.id;
+  });
 }
 
-/** El pago no llegó: los cargos vuelven a estar pendientes. */
+/**
+ * El equipo verificó el pago y se emite el recibo. Sin `ajuste`, lo reportado se aplica a los cargos
+ * reportados, del más antiguo al más nuevo; con `ajuste`, como diga el equipo.
+ */
+export async function confirmarReporte(reporteId: number, usuarioId: number, ajuste?: Reparto & { diaVencimiento: number }) {
+  await db().transaction(async (tx) => {
+    const [r] = await tx.select().from(reportesPago).where(eq(reportesPago.id, reporteId)).for("update");
+    if (!r || r.estado !== "reportado") throw new ErrorEscuela("Este pago ya fue atendido.");
+    const suyos = await tx.select({ id: cargos.id, estudianteId: cargos.estudianteId }).from(cargos).where(eq(cargos.reporteId, r.id));
+    const [u] = r.usuarioId ? await tx.select({ rol: schema.usuarios.rol }).from(schema.usuarios).where(eq(schema.usuarios.id, r.usuarioId)) : [];
+    const familia = await familiaDe(tx, suyos.map((s) => s.estudianteId), u?.rol === "representante" ? r.usuarioId : null);
+    const recibido = ajuste ? leerMonto(ajuste.recibido) : aCentavos(r.montoUsd);
+    const lineas = ajuste?.lineas ?? repartirEnOrden(await bloquearCargos(tx, suyos.map((s) => s.id)), recibido);
+    await aplicar(tx, r, usuarioId, recibido, lineas, familia, ajuste?.diaVencimiento ?? 0);
+  });
+}
+
+/** El pago no llegó: los cargos vuelven a estar pendientes. Lo abonado antes no se toca. */
 export async function rechazarReporte(reporteId: number, usuarioId: number, nota: string) {
   await db().transaction(async (tx) => {
     const [r] = await tx.select().from(reportesPago).where(eq(reportesPago.id, reporteId)).for("update");
@@ -341,14 +592,40 @@ export async function rechazarReporte(reporteId: number, usuarioId: number, nota
   });
 }
 
+/** Perdona todo lo que falta de un cargo. No cuenta como dinero cobrado. */
+export async function perdonarCargo(cargoId: number, usuarioId: number, nota: string) {
+  await db().transaction(async (tx) => {
+    const [c] = await bloquearCargos(tx, [cargoId]);
+    if (!c || c.estado !== "pendiente" || aCentavos(c.saldo) <= 0) throw new ErrorEscuela("Solo se puede perdonar un cargo pendiente. Si tiene un pago por confirmar, atiéndelo primero en Cobranza.");
+    await tx.update(cargos).set({
+      estado: "pagado", perdonadoUsd: deCentavos(aCentavos(c.perdonadoUsd) + aCentavos(c.saldo)),
+      perdonNota: nota.trim().slice(0, 300), perdonadoPor: usuarioId, perdonadoEl: new Date(),
+    }).where(eq(cargos.id, cargoId));
+  });
+}
+
+/** Deshace un perdón: lo perdonado vuelve a estar pendiente. */
+export async function quitarPerdon(cargoId: number) {
+  await db().transaction(async (tx) => {
+    const [c] = await bloquearCargos(tx, [cargoId]);
+    if (!c || aCentavos(c.perdonadoUsd) <= 0 || (c.estado !== "pagado" && c.estado !== "pendiente")) throw new ErrorEscuela("Ese cargo no tiene nada perdonado que quitar.");
+    const falta = aCentavos(c.montoUsd) - aCentavos(c.abonado);
+    await tx.update(cargos).set({ estado: falta > 0 ? "pendiente" : "pagado", reporteId: falta > 0 ? null : c.reporteId, perdonadoUsd: "0", perdonNota: "", perdonadoPor: null, perdonadoEl: null }).where(eq(cargos.id, cargoId));
+  });
+}
+
 export async function anularCargo(cargoId: number) {
-  const r = await db().update(cargos).set({ estado: "anulado" }).where(and(eq(cargos.id, cargoId), eq(cargos.estado, "pendiente"))).returning({ id: cargos.id });
-  if (r.length === 0) throw new ErrorEscuela("Solo se puede anular un cargo pendiente.");
+  await db().transaction(async (tx) => {
+    const [c] = await bloquearCargos(tx, [cargoId]);
+    if (!c || c.estado !== "pendiente") throw new ErrorEscuela("Solo se puede anular un cargo pendiente.");
+    if (aCentavos(c.abonado) > 0) throw new ErrorEscuela("Este cargo ya tiene dinero abonado: no se puede anular. Usa “Perdonar lo que falta”.");
+    await tx.update(cargos).set({ estado: "anulado" }).where(eq(cargos.id, cargoId));
+  });
 }
 
 /** Cargos que necesitan aviso por correo. Marca cada uno para no avisar dos veces. */
 export async function cargosPorAvisar(diasAntes = 3) {
-  const base = () => db().select({ c: cargos, e: estudiantes, correoCuenta: schema.usuarios.correo }).from(cargos)
+  const base = () => db().select({ c: cargos, saldo: sql<string>`${saldoSql()}`, e: estudiantes, correoCuenta: schema.usuarios.correo }).from(cargos)
     .innerJoin(estudiantes, eq(cargos.estudianteId, estudiantes.id)).leftJoin(schema.usuarios, eq(estudiantes.representanteId, schema.usuarios.id));
   const porVencer = await base().where(sql`${cargos.estado} = 'pendiente' AND ${cargos.recordadoEl} IS NULL AND ${cargos.venceEl} >= ${hoy()}::date AND ${cargos.venceEl} <= ${hoy()}::date + ${diasAntes}::int`);
   const enMora = await base().where(sql`${cargos.estado} = 'pendiente' AND ${cargos.moraAvisadaEl} IS NULL AND ${cargos.venceEl} < ${hoy()}::date`);
@@ -367,11 +644,16 @@ export type ResumenBorrado = {
   cuenta: { id: number; correo: string; otrosEstudiantes: number } | null;
 };
 
+/** Pagos que tocan a un estudiante: los de sus abonos y los que aún están reportados sobre sus cargos. */
 async function pagosDe(tx: Tx | ReturnType<typeof db>, estudianteId: number) {
   return (await tx.execute<{ id: number; estado: string; monto: string; recibo: number | null; captura: string | null; compartido: boolean }>(sql`
+    WITH uso AS (
+      SELECT reporte_id, estudiante_id FROM cargos WHERE reporte_id IS NOT NULL
+      UNION SELECT a.reporte_id, c.estudiante_id FROM abonos a JOIN cargos c ON c.id = a.cargo_id
+    )
     SELECT r.id, r.estado, r.monto_usd AS monto, r.numero_recibo AS recibo, r.captura_url AS captura,
-           EXISTS (SELECT 1 FROM cargos c2 WHERE c2.reporte_id = r.id AND c2.estudiante_id <> ${estudianteId}) AS compartido
-    FROM reportes_pago r WHERE r.id IN (SELECT reporte_id FROM cargos WHERE estudiante_id = ${estudianteId} AND reporte_id IS NOT NULL)`)).rows;
+           EXISTS (SELECT 1 FROM uso o WHERE o.reporte_id = r.id AND o.estudiante_id <> ${estudianteId}) AS compartido
+    FROM reportes_pago r WHERE r.id IN (SELECT reporte_id FROM uso WHERE estudiante_id = ${estudianteId})`)).rows;
 }
 
 export async function resumenBorrado(estudianteId: number): Promise<ResumenBorrado | null> {

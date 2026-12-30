@@ -1,4 +1,4 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -8,13 +8,15 @@ import Cajon from "@/components/panel/Cajon";
 import { BotonBorrar } from "@/components/panel/Confirmar";
 import MenuFila from "@/components/panel/MenuFila";
 import AvisarWhatsApp from "@/components/panel/AvisarWhatsApp";
+import PrimeraMensualidad from "@/components/panel/PrimeraMensualidad";
+import Reparto from "@/components/panel/Reparto";
 import { db, schema } from "@/db";
 import { restablecerClaveRepresentante } from "@/lib/acciones-clave";
-import { accionAnularCargo, accionEliminarEstudiante, accionRenovar, agregarCargo, cobrarEnEscuela, darAccesoPortal, guardarEstudiante, quitarAccesoPortal } from "@/lib/acciones-escuela";
-import { estadoCargo, ESTADOS_ESTUDIANTE, hoy, leerInscripciones, NOMBRE_ESTADO_CARGO, resumenBorrado, SIN_CLAVE } from "@/lib/escuela";
+import { accionAnularCargo, accionEliminarEstudiante, accionPerdonar, accionQuitarPerdon, accionRenovar, agregarCargo, darAccesoPortal, guardarEstudiante, quitarAccesoPortal } from "@/lib/acciones-escuela";
+import { abonosDe, cargosConSaldo, completarAbonos, estadoCargo, ESTADOS_ESTUDIANTE, familiaDelEstudiante, hoy, leerInscripciones, NOMBRE_ESTADO_CARGO, opcionesDeAdelanto, periodoActual, primeraMensualidadSugerida, resumenBorrado, SIN_CLAVE } from "@/lib/escuela";
 import { exigirAdmin } from "@/lib/sesion";
 import { getTasa } from "@/lib/tasa";
-import { bs, enlaceWhatsApp, fechaCorta, fechaLarga, usd } from "@/lib/util";
+import { enlaceWhatsApp, fechaCorta, fechaLarga, usd } from "@/lib/util";
 
 export const metadata = { title: "Ficha del estudiante" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> };
@@ -24,7 +26,7 @@ const dia = (f: string) => fechaCorta(new Date(`${f}T12:00:00-04:00`));
 const CLASE_CARGO: Record<string, string> = { pagado: "si", por_confirmar: "oro", en_mora: "mal", pendiente: "", anulado: "" };
 
 /** Formulario de datos: página completa al inscribir en persona, panel lateral al editar. */
-function FormEstudiante({ e, niveles }: { e?: Estudiante; niveles: Nivel[] }) {
+function FormEstudiante({ e, niveles, primera }: { e?: Estudiante; niveles: Nivel[]; primera?: { actual: string; porDefecto: string } }) {
   return (
     <form action={guardarEstudiante} className="formulario-cajon">
       <input type="hidden" name="id" value={e?.id ?? ""} />
@@ -48,6 +50,9 @@ function FormEstudiante({ e, niveles }: { e?: Estudiante; niveles: Nivel[] }) {
           </div>
         )}
       </div>
+      {primera && (
+        <div className="campo"><label htmlFor="es-pri">Primera mensualidad</label><PrimeraMensualidad id="es-pri" {...primera} /><small>Desde qué mes se le cobra la mensualidad.</small></div>
+      )}
       <h3>Representante</h3>
       <div className="fila">
         <div className="campo"><label htmlFor="es-rn">Nombre</label><input id="es-rn" name="repNombre" defaultValue={e?.repNombre} /></div>
@@ -71,19 +76,21 @@ async function Ficha({ params, searchParams }: Props) {
   const lista = await db().select().from(niveles).orderBy(asc(niveles.orden));
 
   if (id === "nuevo") {
+    const primera = { actual: periodoActual(), porDefecto: primeraMensualidadSugerida(await leerInscripciones()) };
     return (
       <>
-        <div className="encabezado"><div><h1>Inscribir estudiante</h1><p>Al inscribirlo queda activo y se genera su inscripción. La mensualidad empieza en el mes de inicio de clases.</p></div><Link className="btn sec" href="/admin/estudiantes">← Volver</Link></div>
+        <div className="encabezado"><div><h1>Inscribir estudiante</h1><p>Al inscribirlo queda activo y se genera su inscripción. La mensualidad empieza en el mes que elijas.</p></div><Link className="btn sec" href="/admin/estudiantes">← Volver</Link></div>
         <Resultado searchParams={searchParams} />
-        <section className="panel" style={{ maxWidth: 760 }}><FormEstudiante niveles={lista} /></section>
+        <section className="panel" style={{ maxWidth: 760 }}><FormEstudiante niveles={lista} primera={primera} /></section>
       </>
     );
   }
 
   const [e] = await db().select().from(estudiantes).where(eq(estudiantes.id, Number(id) || 0));
   if (!e) notFound();
+  await completarAbonos();
   const [susCargos, [cuenta], tasa, ins] = await Promise.all([
-    db().select().from(cargos).where(eq(cargos.estudianteId, e.id)).orderBy(desc(cargos.venceEl), desc(cargos.id)),
+    cargosConSaldo().where(eq(cargos.estudianteId, e.id)).orderBy(desc(cargos.venceEl), desc(cargos.id)),
     e.representanteId ? db().select().from(usuarios).where(eq(usuarios.id, e.representanteId)) : [],
     getTasa().catch(() => null),
     leerInscripciones(),
@@ -92,9 +99,24 @@ async function Ficha({ params, searchParams }: Props) {
   const renovado = Boolean(ins.periodo) && (e.periodoInscripcion === ins.periodo || susCargos.some((c) => c.tipo === "inscripcion" && c.periodo === ins.periodo && c.estado !== "anulado"));
   const nivel = lista.find((n) => n.id === e.nivelId);
   const pendientes = susCargos.filter((c) => c.estado === "pendiente");
-  const vencido = pendientes.filter((c) => c.venceEl < hoy()).reduce((s, c) => s + Number(c.montoUsd), 0);
-  const debe = pendientes.reduce((s, c) => s + Number(c.montoUsd), 0);
+  // Con dinero abonado ya no se anula: se perdona.
+  const anulables = pendientes.filter((c) => Number(c.abonado) === 0);
+  const centavos = (v: string) => Math.round(Number(v) * 100);
+  const vencido = pendientes.filter((c) => c.venceEl < hoy()).reduce((s, c) => s + centavos(c.saldo), 0) / 100;
+  const debe = pendientes.reduce((s, c) => s + centavos(c.saldo), 0) / 100;
   const tab = ["cuenta", "portal"].includes(q.tab) ? q.tab : "resumen";
+  // Para cobrar: lo pendiente del alumno y de sus hermanos, y los meses que se pueden adelantar.
+  const familia = tab === "cuenta" ? await familiaDelEstudiante(e.id) : [];
+  const [porCobrar, adelantos, alumnos, recibos] = tab === "cuenta" ? await Promise.all([
+    cargosConSaldo().where(and(inArray(cargos.estudianteId, familia), eq(cargos.estado, "pendiente"))).orderBy(asc(cargos.venceEl), asc(cargos.id)),
+    opcionesDeAdelanto(familia),
+    db().select().from(estudiantes).where(inArray(estudiantes.id, familia)),
+    abonosDe(susCargos.map((c) => c.id)),
+  ]) : [[], [], [], []];
+  const nombreDe = (i: number) => { const a = alumnos.find((x) => x.id === i); return a ? `${a.nombres} ${a.apellidos}` : ""; };
+  // Los del alumno de la ficha van primero.
+  const reparto = porCobrar.filter((c) => centavos(c.saldo) > 0).sort((a, b) => Number(a.estudianteId !== e.id) - Number(b.estudianteId !== e.id))
+    .map((c) => ({ id: c.id, estudiante: nombreDe(c.estudianteId), concepto: c.concepto, centavos: centavos(c.saldo), detalle: `vence ${dia(c.venceEl)}${c.venceEl < hoy() ? " · En mora" : ""}`, marcado: c.estudianteId === e.id && c.venceEl < hoy() }));
   const base = `/admin/estudiantes/${e.id}`;
   const iniciales = `${e.nombres[0] ?? ""}${e.apellidos[0] ?? ""}`.toUpperCase();
   const edad = e.fechaNacimiento ? Math.floor((Date.parse(hoy()) - Date.parse(e.fechaNacimiento)) / (365.25 * 86400_000)) : null;
@@ -160,6 +182,10 @@ async function Ficha({ params, searchParams }: Props) {
                     <form action={accionRenovar} className="acciones">
                       <input type="hidden" name="id" value={e.id} /><input type="hidden" name="desde" value="ficha" />
                       <select name="nivelId" required defaultValue={e.nivelId ?? ""} aria-label="Grupo" style={{ width: "auto", flex: "1 1 140px" }}><option value="" disabled>Elige el grupo</option>{lista.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}</select>
+                      <div className="campo" style={{ flex: "1 1 100%" }}>
+                        <label htmlFor="rv-pri">Primera mensualidad</label>
+                        <PrimeraMensualidad id="rv-pri" actual={periodoActual()} porDefecto={primeraMensualidadSugerida(ins)} sinCambios={e.estado === "activo"} />
+                      </div>
                       <button className="btn">Renovar</button>
                     </form>
                   )}
@@ -200,42 +226,61 @@ async function Ficha({ params, searchParams }: Props) {
             </Cajon>
           </div>
           {susCargos.length === 0 ? <div className="vacio"><p>Sin cargos todavía.</p></div> : (
-            <form action={cobrarEnEscuela} style={{ display: "grid", gap: 14 }}>
-              <input type="hidden" name="estudianteId" value={e.id} />
-              <div className="tabla"><table>
-                <thead><tr><th style={{ width: 36 }}><span className="sr">Elegir</span></th><th>Concepto</th><th>Vence</th><th>Monto</th><th>Estado</th></tr></thead>
-                <tbody>
-                  {susCargos.map((c) => { const est = estadoCargo(c); return (
+            <div className="tabla tarjetas-e"><table>
+              <thead><tr><th>Concepto</th><th>Vence</th><th>Monto</th><th>Estado</th></tr></thead>
+              <tbody>
+                {susCargos.map((c) => {
+                  const est = estadoCargo(c);
+                  const abonado = centavos(c.abonado), perdonado = centavos(c.perdonadoUsd), falta = centavos(c.saldo);
+                  const suyos = recibos.filter((r) => r.cargoId === c.id);
+                  const soloPerdon = c.estado === "pagado" && abonado === 0 && perdonado > 0;
+                  return (
                     <tr key={c.id}>
-                      <td>{c.estado === "pendiente" && <input type="checkbox" name="cargo" value={c.id} defaultChecked={est === "en_mora"} aria-label={`Cobrar ${c.concepto}`} style={{ width: 19, height: 19, accentColor: "var(--a-vino)" }} />}</td>
-                      <td>{c.concepto}</td>
-                      <td style={{ whiteSpace: "nowrap" }}>{dia(c.venceEl)}</td>
-                      <td style={{ fontVariantNumeric: "tabular-nums" }}>{usd(c.montoUsd)}</td>
-                      <td>
-                        <span className={`pastilla ${CLASE_CARGO[est]}`}>{NOMBRE_ESTADO_CARGO[est]}</span>
-                        {c.estado === "pagado" && c.reporteId && <> <Link href={`/recibo/${c.reporteId}`} target="_blank" style={{ fontSize: 13 }}>Recibo ↗</Link></>}
+                      <td className="te-con">{c.concepto}{perdonado > 0 && c.perdonNota && <span className="sub" style={{ whiteSpace: "normal" }}>Nota interna: {c.perdonNota}</span>}</td>
+                      <td className="te-ven" style={{ whiteSpace: "nowrap" }}>{dia(c.venceEl)}</td>
+                      <td className="te-mon" style={{ fontVariantNumeric: "tabular-nums" }}>
+                        {usd(c.montoUsd)}
+                        {abonado > 0 && abonado < centavos(c.montoUsd) && <span className="sub">Abonado {usd(c.abonado)}</span>}
+                        {perdonado > 0 && <span className="sub">Perdonado {usd(c.perdonadoUsd)}</span>}
+                        {falta > 0 && falta < centavos(c.montoUsd) && <span className="sub"><b>Falta {usd(c.saldo)}</b></span>}
+                      </td>
+                      <td className="te-est">
+                        <div className="acciones" style={{ gap: 6 }}>
+                          <span className={`pastilla ${soloPerdon ? "azul" : CLASE_CARGO[est]}`}>{soloPerdon ? "Perdonado" : NOMBRE_ESTADO_CARGO[est]}</span>
+                          {suyos.map((r) => <Link key={`${r.reporteId}`} href={`/recibo/${r.reporteId}`} target="_blank" style={{ fontSize: 13, whiteSpace: "nowrap" }}>Recibo {r.recibo}{suyos.length > 1 ? ` · ${usd(r.monto)}` : ""} ↗</Link>)}
+                          {c.estado === "pendiente" && falta > 0 && (
+                            <form action={accionPerdonar}>
+                              <input type="hidden" name="id" value={c.id} /><input type="hidden" name="estudianteId" value={e.id} />
+                              <BotonBorrar que="" titulo={`¿Perdonar ${usd(c.saldo)}?`} texto="Perdonar lo que falta" textoConfirmar={`Perdonar ${usd(c.saldo)}`} claseBoton="btn sec chico" intro="Qué pasa:" consecuencias={[`“${c.concepto}” queda sin deuda.`, "No cuenta como dinero cobrado.", "La familia verá “Descuento de la escuela”, nunca el motivo.", "Puedes deshacerlo con “Quitar el perdón”."]}>
+                                <div className="campo"><label htmlFor={`mp${c.id}`}>Motivo (opcional, nota interna)</label><input id={`mp${c.id}`} name="motivo" maxLength={300} /></div>
+                              </BotonBorrar>
+                            </form>
+                          )}
+                          {perdonado > 0 && (c.estado === "pagado" || c.estado === "pendiente") && (
+                            <form action={accionQuitarPerdon}>
+                              <input type="hidden" name="id" value={c.id} /><input type="hidden" name="estudianteId" value={e.id} />
+                              <button className="btn sec chico">Quitar el perdón</button>
+                            </form>
+                          )}
+                        </div>
                       </td>
                     </tr>
-                  ); })}
-                </tbody>
-              </table></div>
-              {pendientes.length > 0 && (
-                <div className="fila" style={{ alignItems: "end", background: "var(--a-sup2)", border: "1px solid var(--a-linea)", borderRadius: 12, padding: "14px 16px" }}>
-                  <div className="campo"><span className="etq">Cobrar lo marcado</span><small>Pendiente total: {usd(debe)}{tasa ? ` · ${bs(Math.round(debe * tasa.valor * 100) / 100)}` : ""}</small></div>
-                  <div className="campo"><label htmlFor="co-met">Forma de pago</label>
-                    <select id="co-met" name="metodo" defaultValue="efectivo"><option value="efectivo">Efectivo</option><option value="punto">Punto de venta</option><option value="pago_movil">Pago Móvil (ya verificado)</option><option value="transferencia">Transferencia (ya verificada)</option></select>
-                  </div>
-                  <div className="campo"><label htmlFor="co-ref">Referencia</label><input id="co-ref" name="referencia" inputMode="numeric" autoComplete="off" placeholder="Si pagó por banco" /></div>
-                  <div className="campo"><button className="btn">Registrar cobro y emitir recibo</button></div>
-                </div>
-              )}
-            </form>
+                  );
+                })}
+              </tbody>
+            </table></div>
           )}
-          {pendientes.length > 0 && (
+          {(reparto.length > 0 || adelantos.length > 0) && (
+            <div className="cobro" style={{ borderTop: "1px solid var(--a-linea)", paddingTop: 16 }}>
+              <div><h3>Cobrar en la escuela</h3><span className="tenue" style={{ fontSize: 13 }}>Pendiente de {e.nombres}: {usd(debe)}</span></div>
+              <Reparto key={q.ok ?? "cobro"} modo="cobrar" estudianteId={e.id} cargos={reparto} adelantos={adelantos} tasa={tasa?.valor ?? null} />
+            </div>
+          )}
+          {anulables.length > 0 && (
             <details>
               <summary className="tenue" style={{ cursor: "pointer", fontSize: 13 }}>Anular un cargo pendiente</summary>
               <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
-                {pendientes.map((c) => (
+                {anulables.map((c) => (
                   <form key={c.id} action={accionAnularCargo} className="acciones">
                     <input type="hidden" name="id" value={c.id} /><input type="hidden" name="estudianteId" value={e.id} />
                     <span style={{ flex: 1 }}>{c.concepto} · {usd(c.montoUsd)}</span>

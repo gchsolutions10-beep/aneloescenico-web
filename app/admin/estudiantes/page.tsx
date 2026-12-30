@@ -5,7 +5,7 @@ import Cargando from "@/app/admin/loading";
 import { Ayuda } from "@/components/Ayuda";
 import Aviso from "@/components/panel/Aviso";
 import { db, schema } from "@/db";
-import { ESTADOS_ESTUDIANTE, hoy } from "@/lib/escuela";
+import { ESTADOS_ESTUDIANTE, hoy, saldoSql } from "@/lib/escuela";
 import { exigirAdmin } from "@/lib/sesion";
 import { usd } from "@/lib/util";
 
@@ -20,7 +20,7 @@ async function Estudiantes({ searchParams }: Props) {
   const { estudiantes, niveles } = schema;
   const filas = await db().select({
     e: estudiantes, nivel: niveles.nombre,
-    debe: sql<string>`(SELECT coalesce(sum(monto_usd), 0) FROM cargos c WHERE c.estudiante_id = ${estudiantes.id} AND c.estado = 'pendiente')`,
+    debe: sql<string>`(SELECT coalesce(sum(${saldoSql("c")}), 0) FROM cargos c WHERE c.estudiante_id = ${estudiantes.id} AND c.estado = 'pendiente')`,
     mora: sql<number>`(SELECT count(*)::int FROM cargos c WHERE c.estudiante_id = ${estudiantes.id} AND c.estado = 'pendiente' AND c.vence_el < ${hoy()}::date)`,
   }).from(estudiantes).leftJoin(niveles, eq(estudiantes.nivelId, niveles.id)).where(eq(estudiantes.estado, estado)).orderBy(asc(estudiantes.apellidos), asc(estudiantes.nombres));
   const lista = busca ? filas.filter(({ e }) => `${e.nombres} ${e.apellidos} ${e.repNombre}`.toLowerCase().includes(busca)) : filas;
@@ -31,7 +31,7 @@ async function Estudiantes({ searchParams }: Props) {
       <Ayuda>
         <ul>
           <li>Toca un nombre para abrir su ficha: datos, representante, beca, estado de cuenta y cobros.</li>
-          <li>La columna Debe suma lo pendiente. “En mora” indica que tiene cargos vencidos.</li>
+          <li>La columna Debe suma lo que falta por pagar. “En mora” indica que tiene cargos vencidos.</li>
           <li>Usa las pestañas para ver retirados o egresados.</li>
         </ul>
       </Ayuda>

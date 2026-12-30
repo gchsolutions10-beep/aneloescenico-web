@@ -4,7 +4,7 @@ import { pagarCargos } from "@/lib/acciones-escuela";
 import type { Cobros } from "@/lib/datos";
 import { subirCaptura } from "./Compra";
 
-type Cargo = { id: number; estudiante: string; concepto: string; monto: number; vence: string; enMora: boolean };
+type Cargo = { id: number; estudiante: string; concepto: string; monto: number; total: number; abonado: number; descuento: number; vence: string; enMora: boolean };
 
 export function PagarCargos({ cargos, cobros, tasa }: { cargos: Cargo[]; cobros: Cobros; tasa: number | null }) {
   const [estado, accion, enviando] = useActionState(pagarCargos, null);
@@ -14,8 +14,12 @@ export function PagarCargos({ cargos, cobros, tasa }: { cargos: Cargo[]; cobros:
   const [metodo, setMetodo] = useState(v?.metodo || (hayPM ? "pago_movil" : hayTR ? "transferencia" : ""));
   const [capturaUrl, setCapturaUrl] = useState(v?.capturaUrl ?? "");
   const [subida, setSubida] = useState("");
-  const total = cargos.filter((c) => marcados.includes(c.id)).reduce((s, c) => s + c.monto, 0);
-  const totalBs = tasa ? Math.round(total * tasa * 100) / 100 : null;
+  const [menos, setMenos] = useState(Boolean(v?.montoUsd));
+  const [pagado, setPagado] = useState(v?.montoUsd ?? "");
+  const total = cargos.filter((c) => marcados.includes(c.id)).reduce((s, c) => s + Math.round(c.monto * 100), 0) / 100;
+  const escrito = Number(pagado.replace(",", "."));
+  const aPagar = menos && escrito > 0 ? escrito : total;
+  const totalBs = tasa ? Math.round(aPagar * tasa * 100) / 100 : null;
   const d = metodo === "pago_movil" ? cobros.pagoMovil : cobros.transferencia;
   const usd = (n: number) => (Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`);
 
@@ -26,7 +30,9 @@ export function PagarCargos({ cargos, cobros, tasa }: { cargos: Cargo[]; cobros:
         {cargos.map((c) => (
           <label key={c.id} className="cargo">
             <input type="checkbox" name="cargo" value={c.id} checked={marcados.includes(c.id)} onChange={(e) => setMarcados(e.target.checked ? [...marcados, c.id] : marcados.filter((x) => x !== c.id))} />
-            <span><b>{c.concepto}</b><small>{c.estudiante} · vence {c.vence}{c.enMora && <strong className="mora"> · En mora</strong>}</small></span>
+            <span><b>{c.concepto}</b><small>{c.estudiante} · vence {c.vence}{c.enMora && <strong className="mora"> · En mora</strong>}</small>
+              {c.monto < c.total && <small>De {usd(c.total)}{c.abonado > 0 ? ` · Abonado ${usd(c.abonado)}` : ""}{c.descuento > 0 ? ` · Descuento de la escuela ${usd(c.descuento)}` : ""} · Falta {usd(c.monto)}</small>}
+            </span>
             <b>{usd(c.monto)}</b>
           </label>
         ))}
@@ -35,6 +41,12 @@ export function PagarCargos({ cargos, cobros, tasa }: { cargos: Cargo[]; cobros:
         <dt className="total">Total a pagar</dt><dd className="total">{usd(total)}</dd>
         {totalBs != null && <><dt>En bolívares (tasa BCV Bs {tasa!.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})</dt><dd><strong>Bs {totalBs.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></dd></>}
       </dl>
+      {(hayPM || hayTR) && (
+        <>
+          <label style={{ display: "flex", gap: 10, alignItems: "center", cursor: "pointer" }}><input type="checkbox" checked={menos} onChange={(e) => setMenos(e.target.checked)} style={{ width: 20, height: 20, accentColor: "var(--acento)" }} /> Pagué menos que ese total</label>
+          {menos && <div className="campo"><label htmlFor="pg-monto">¿Cuánto pagaste? (USD)</label><input id="pg-monto" name="montoUsd" inputMode="decimal" autoComplete="off" required value={pagado} onChange={(e) => setPagado(e.target.value)} /><small>La escuela lo confirma y lo que falte queda pendiente.</small></div>}
+        </>
+      )}
       {hayPM || hayTR ? (
         <>
           <div className="metodos">

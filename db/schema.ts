@@ -292,7 +292,10 @@ export const reportesPago = pgTable("reportes_pago", {
   usuarioId: integer("usuario_id").references(() => usuarios.id, { onDelete: "set null" }),
   metodo: text("metodo").notNull(), // pago_movil | transferencia | efectivo | punto
   referencia: text("referencia").notNull().default(""),
+  /** Dinero realmente recibido. */
   montoUsd: usd("monto_usd").notNull(),
+  /** Lo que se había reportado, solo si el equipo corrigió el monto al confirmar. */
+  montoReportadoUsd: usd("monto_reportado_usd"),
   tasa: numeric("tasa", { precision: 14, scale: 4 }),
   montoBs: numeric("monto_bs", { precision: 16, scale: 2 }),
   capturaUrl: text("captura_url"),
@@ -303,7 +306,7 @@ export const reportesPago = pgTable("reportes_pago", {
   /** Número correlativo del recibo; se asigna al confirmar. */
   numeroRecibo: integer("numero_recibo").unique(),
   /** Copia de lo pagado, para que el recibo no cambie aunque después se edite un cargo. */
-  detalle: jsonb("detalle").notNull().$type<{ estudiante: string; concepto: string; monto: number }[]>(),
+  detalle: jsonb("detalle").notNull().$type<{ estudiante: string; concepto: string; monto: number; abono?: boolean; queda?: number; descuento?: number }[]>(),
   confirmadoEl: timestamp("confirmado_el", { withTimezone: true }),
   creadoEl,
 });
@@ -315,7 +318,14 @@ export const cargos = pgTable("cargos", {
   concepto: text("concepto").notNull(),
   /** AAAA-MM para mensualidades; evita generar dos veces el mismo mes. */
   periodo: text("periodo"),
+  /** Lo que se cobró al crear el cargo. Nunca cambia: lo que falta se calcula con los abonos y lo perdonado. */
   montoUsd: usd("monto_usd").notNull(),
+  /** Parte que la escuela perdonó. No es dinero cobrado. */
+  perdonadoUsd: usd("perdonado_usd").notNull().default("0"),
+  /** Nota interna: el representante no la ve. */
+  perdonNota: text("perdon_nota").notNull().default(""),
+  perdonadoPor: integer("perdonado_por").references(() => usuarios.id, { onDelete: "set null" }),
+  perdonadoEl: timestamp("perdonado_el", { withTimezone: true }),
   venceEl: date("vence_el").notNull(),
   // pendiente | por_confirmar | pagado | anulado   ("en mora" = pendiente y vencido)
   estado: text("estado").notNull().default("pendiente"),
@@ -324,6 +334,15 @@ export const cargos = pgTable("cargos", {
   moraAvisadaEl: timestamp("mora_avisada_el", { withTimezone: true }),
   creadoEl,
 }, (t) => [unique("cargos_estudiante_tipo_periodo").on(t.estudianteId, t.tipo, t.periodo), index("cargos_estado_idx").on(t.estado)]);
+
+/** Dinero confirmado de un pago aplicado a un cargo. Un cargo puede recibir varios. */
+export const abonos = pgTable("abonos", {
+  id: serial("id").primaryKey(),
+  reporteId: integer("reporte_id").notNull().references(() => reportesPago.id, { onDelete: "cascade" }),
+  cargoId: integer("cargo_id").notNull().references(() => cargos.id, { onDelete: "cascade" }),
+  montoUsd: usd("monto_usd").notNull(),
+  creadoEl,
+}, (t) => [index("abonos_cargo_idx").on(t.cargoId), index("abonos_reporte_idx").on(t.reporteId)]);
 
 // ---------- Protagonistas ----------
 

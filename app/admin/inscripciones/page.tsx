@@ -5,11 +5,12 @@ import Cargando from "@/app/admin/loading";
 import { Ayuda, Resultado } from "@/components/Ayuda";
 import AvisarWhatsApp from "@/components/panel/AvisarWhatsApp";
 import { CopiarLista } from "@/components/panel/Cupones";
+import PrimeraMensualidad from "@/components/panel/PrimeraMensualidad";
 import { db, schema } from "@/db";
 import { accionAprobar, accionGuardarInscripciones, accionRechazarSolicitud, accionRenovar } from "@/lib/acciones-escuela";
 import { urlBase } from "@/lib/correo";
 import { getConfig } from "@/lib/datos";
-import { fechaDeEdad, leerInscripciones } from "@/lib/escuela";
+import { fechaDeEdad, leerInscripciones, periodoActual, primeraMensualidadSugerida } from "@/lib/escuela";
 import { exigirAdmin } from "@/lib/sesion";
 import { edadEn, enlaceWhatsApp, fechaCorta, type Inscripciones, mensajeCampana, mensajeRenovar, monto, nombreMes, sugerirNivel } from "@/lib/util";
 
@@ -27,10 +28,11 @@ function Interruptor({ ins, ciudad }: { ins: Inscripciones; ciudad: string }) {
     <>
       <section className="panel">
         <div className="cab"><h2>Inscripciones en el sitio</h2><span className={`pastilla${ins.abierto ? " si" : ""}`}>{ins.abierto ? "Abiertas" : "Cerradas"}</span></div>
-        <form action={accionGuardarInscripciones} key={`${ins.periodo}|${ins.mesInicio}|${ins.abierto}`} style={{ display: "grid", gap: 14 }}>
+        <form action={accionGuardarInscripciones} key={`${ins.periodo}|${ins.mesInicio}|${ins.diasPago}|${ins.abierto}`} style={{ display: "grid", gap: 14 }}>
           <div className="fila">
             <div className="campo"><label htmlFor="ins-per">Nombre del período</label><input id="ins-per" name="periodo" defaultValue={ins.periodo} placeholder="2027" maxLength={20} /></div>
             <div className="campo"><label htmlFor="ins-mes">Mes en que empiezan las clases</label><input id="ins-mes" name="mesInicio" type="month" defaultValue={ins.mesInicio} placeholder="2027-01" /><small>Desde ese mes se cobra la mensualidad a los nuevos.</small></div>
+            <div className="campo"><label htmlFor="ins-dias">Días para pagar la inscripción</label><input id="ins-dias" name="diasPago" type="number" inputMode="numeric" min={0} max={60} step={1} defaultValue={ins.diasPago} /><small>0 = vence el mismo día</small></div>
           </div>
           <div className="acciones">
             {ins.abierto ? (
@@ -78,6 +80,8 @@ function Solicitud({ e, niveles, ins }: { e: Estudiante; niveles: Nivel[]; ins: 
           <option value="" disabled>Elige el grupo</option>
           {niveles.map((n) => <option key={n.id} value={n.id}>{n.nombre}{monto(n.montoInscripcion) ? ` · inscripción ${monto(n.montoInscripcion)}` : ""}{monto(n.montoMensualidad) ? ` · mensualidad ${monto(n.montoMensualidad)}` : ""}</option>)}
         </select>
+        <label htmlFor={`m${e.id}`} style={{ fontWeight: 600 }}>Primera mensualidad</label>
+        <PrimeraMensualidad id={`m${e.id}`} actual={periodoActual()} porDefecto={primeraMensualidadSugerida(ins)} />
         <button className="btn">Aprobar</button>
       </form>
       <div className="acciones">
@@ -118,6 +122,8 @@ async function Renovaciones({ niveles, ins }: { niveles: Nivel[]; ins: Inscripci
               <option value="" disabled>Elige el grupo</option>
               {niveles.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}
             </select>
+            <label htmlFor={`m${e.id}`} style={{ fontWeight: 600 }}>Primera mensualidad</label>
+            <PrimeraMensualidad id={`m${e.id}`} actual={periodoActual()} porDefecto={primeraMensualidadSugerida(ins)} sinCambios={e.estado === "activo"} />
             <button className="btn chico">Renovar</button>
           </form>
           {e.repTelefono
@@ -172,9 +178,10 @@ async function Inscripciones({ searchParams }: Props) {
       <Ayuda>
         <ol>
           <li>Escribe el <b>nombre del período</b> y el <b>mes en que empiezan las clases</b>, y pulsa <b>Abrir inscripciones</b>. La portada muestra el aviso y el enlace <b>/inscripciones</b> empieza a recibir solicitudes.</li>
-          <li>En cada solicitud revisa la edad y el grupo sugerido, elige el grupo y pulsa <b>Aprobar</b>. Se crea el cargo de inscripción y la cuenta del representante. La primera mensualidad es la del mes en que empiezan las clases.</li>
+          <li>En cada solicitud revisa la edad y el grupo sugerido, elige el grupo y la <b>Primera mensualidad</b> (desde qué mes se le cobra) y pulsa <b>Aprobar</b>. Se crea el cargo de inscripción y la cuenta del representante.</li>
+          <li><b>Días para pagar la inscripción</b> fija cuándo vence ese cargo para los que apruebes o renueves desde ahora (0 = el mismo día).</li>
           <li>Después pulsa <b>Avisar por WhatsApp</b>: el mensaje lleva el enlace para que cree su clave (vale 7 días). Si venció, genera otro desde la ficha del estudiante.</li>
-          <li><b>Renovaciones</b> es para los alumnos que ya estaban.</li>
+          <li><b>Renovaciones</b> es para los alumnos que ya estaban. Con <b>Sin cambios</b> siguen pagando como venían.</li>
           <li><b>No admitir</b> cierra la solicitud. El motivo queda como nota interna.</li>
           <li><b>Inscribir en persona</b> funciona siempre, aunque estén cerradas.</li>
         </ol>

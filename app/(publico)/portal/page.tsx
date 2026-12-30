@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -7,7 +7,7 @@ import { db, schema } from "@/db";
 import { salir } from "@/lib/acciones";
 import { autorizarFicha } from "@/lib/acciones-protagonistas";
 import { getConfig } from "@/lib/datos";
-import { estadoCargo, ESTADOS_ESTUDIANTE, generarMensualidades, METODOS_ESCUELA, NOMBRE_ESTADO_CARGO, periodoActual } from "@/lib/escuela";
+import { abonosDe, cargosConSaldo, completarAbonos, estadoCargo, ESTADOS_ESTUDIANTE, generarMensualidades, METODOS_ESCUELA, NOMBRE_ESTADO_CARGO, periodoActual } from "@/lib/escuela";
 import { exigirRepresentante } from "@/lib/sesion";
 import { getTasa } from "@/lib/tasa";
 import { fechaCorta, usd } from "@/lib/util";
@@ -23,15 +23,20 @@ async function Portal({ searchParams }: Props) {
   const [{ cobros, inscripciones }, q] = await Promise.all([getConfig(), searchParams]);
   // Al entrar se asegura que la mensualidad del mes ya exista.
   await generarMensualidades(periodoActual(), cobros.diaVencimiento);
+  await completarAbonos();
   const { estudiantes, cargos, niveles, reportesPago } = schema;
   const mios = await db().select({ e: estudiantes, nivel: niveles.nombre }).from(estudiantes).leftJoin(niveles, eq(estudiantes.nivelId, niveles.id)).where(eq(estudiantes.representanteId, s.id)).orderBy(estudiantes.id);
   const ids = mios.map((m) => m.e.id);
-  const [fichas, susCargos, pagos, tasa] = await Promise.all([
+  const [fichas, susCargos, tasa] = await Promise.all([
     ids.length ? db().select().from(schema.fichasArtista).where(inArray(schema.fichasArtista.estudianteId, ids)) : [],
-    ids.length ? db().select().from(cargos).where(and(inArray(cargos.estudianteId, ids), inArray(cargos.estado, ["pendiente", "por_confirmar", "pagado"]))).orderBy(cargos.venceEl) : [],
-    db().select().from(reportesPago).where(eq(reportesPago.usuarioId, s.id)).orderBy(desc(reportesPago.id)).limit(24),
+    ids.length ? cargosConSaldo().where(and(inArray(cargos.estudianteId, ids), inArray(cargos.estado, ["pendiente", "por_confirmar", "pagado"]))).orderBy(cargos.venceEl) : [],
     getTasa(),
   ]);
+  const recibos = await abonosDe(susCargos.map((c) => c.id));
+  // Sus reportes, y los cobros hechos en la escuela que se abonaron a sus estudiantes.
+  const pagos = await db().select().from(reportesPago)
+    .where(or(eq(reportesPago.usuarioId, s.id), recibos.length ? inArray(reportesPago.id, recibos.map((r) => r.reporteId)) : undefined))
+    .orderBy(desc(reportesPago.id)).limit(24);
   const nombre = (id: number) => { const m = mios.find((x) => x.e.id === id)!.e; return `${m.nombres} ${m.apellidos}`; };
   const pendientes = susCargos.filter((c) => c.estado === "pendiente");
 
@@ -61,7 +66,7 @@ async function Portal({ searchParams }: Props) {
       {pendientes.length > 0 && (
         <div className="caja">
           <h2>Por pagar</h2>
-          <PagarCargos tasa={tasa?.valor ?? null} cobros={cobros} cargos={pendientes.map((c) => ({ id: c.id, estudiante: nombre(c.estudianteId), concepto: c.concepto, monto: Number(c.montoUsd), vence: dia(c.venceEl), enMora: estadoCargo(c) === "en_mora" }))} />
+          <PagarCargos tasa={tasa?.valor ?? null} cobros={cobros} cargos={pendientes.map((c) => ({ id: c.id, estudiante: nombre(c.estudianteId), concepto: c.concepto, monto: Number(c.saldo), total: Number(c.montoUsd), abonado: Number(c.abonado), descuento: Number(c.perdonadoUsd), vence: dia(c.venceEl), enMora: estadoCargo(c) === "en_mora" }))} />
         </div>
       )}
       {mios.some((m) => m.e.estado === "activo") && pendientes.length === 0 && <p className="aviso">Estás al día: no tienes pagos pendientes.</p>}
@@ -70,11 +75,29 @@ async function Portal({ searchParams }: Props) {
         <div className="caja">
           <h2>Estado de cuenta</h2>
           <div className="desliza"><table className="tabla-simple">
-            <thead><tr><th>Concepto</th><th>Vence</th><th>Monto</th><th>Estado</th></tr></thead>
+            <thead><tr><th>Concepto</th><th>Monto</th><th>Estado</th></tr></thead>
             <tbody>
-              {[...susCargos].reverse().map((c) => { const est = estadoCargo(c); return (
-                <tr key={c.id}><td>{c.concepto}<br /><span className="tenue">{nombre(c.estudianteId)}</span></td><td>{dia(c.venceEl)}</td><td>{usd(c.montoUsd)}</td><td><span className={`etiqueta ${CLASE[est] ?? ""}`}>{NOMBRE_ESTADO_CARGO[est]}</span></td></tr>
-              ); })}
+              {[...susCargos].reverse().map((c) => {
+                const est = estadoCargo(c);
+                const suyos = recibos.filter((r) => r.cargoId === c.id);
+                const abonado = Number(c.abonado), descuento = Number(c.perdonadoUsd), falta = Number(c.saldo);
+                const soloDescuento = c.estado === "pagado" && abonado === 0 && descuento > 0;
+                return (
+                  <tr key={c.id}>
+                    <td>{c.concepto}<br /><span className="tenue">{nombre(c.estudianteId)} · vence {dia(c.venceEl)}</span></td>
+                    <td>
+                      {usd(c.montoUsd)}
+                      {abonado > 0 && abonado < Number(c.montoUsd) && <><br /><span className="tenue">Abonado {usd(abonado)}</span></>}
+                      {descuento > 0 && <><br /><span className="tenue">Descuento de la escuela {usd(descuento)}</span></>}
+                      {falta > 0 && falta < Number(c.montoUsd) && <><br /><b>Falta {usd(falta)}</b></>}
+                    </td>
+                    <td>
+                      <span className={`etiqueta ${soloDescuento ? "ok" : CLASE[est] ?? ""}`}>{soloDescuento ? "Sin deuda" : NOMBRE_ESTADO_CARGO[est]}</span>
+                      {suyos.map((r) => <span key={r.reporteId}><br /><Link href={`/recibo/${r.reporteId}`}>Recibo N.º {r.recibo}{suyos.length > 1 ? ` · ${usd(r.monto)}` : ""}</Link></span>)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table></div>
         </div>
@@ -106,7 +129,7 @@ async function Portal({ searchParams }: Props) {
               {pagos.map((p) => (
                 <tr key={p.id}>
                   <td>{fechaCorta(p.creadoEl)}</td>
-                  <td>{METODOS_ESCUELA[p.metodo]}{p.referencia ? ` · ref. ${p.referencia}` : ""}<br /><span className="tenue">{p.detalle.map((d) => d.concepto).join(", ")}</span></td>
+                  <td>{METODOS_ESCUELA[p.metodo]}{p.referencia ? ` · ref. ${p.referencia}` : ""}<br /><span className="tenue">{p.detalle.map((d) => `${d.abono ? "Abono a " : ""}${d.concepto}`).join(", ")}</span></td>
                   <td>{usd(p.montoUsd)}</td>
                   <td>{p.estado === "confirmado" ? <Link href={`/recibo/${p.id}`}>Ver recibo N.º {p.numeroRecibo}</Link> : <span className={`etiqueta ${CLASE[p.estado]}`}>{p.estado === "reportado" ? "Verificando" : `Rechazado: ${p.nota}`}</span>}</td>
                 </tr>

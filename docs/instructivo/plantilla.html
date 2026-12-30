@@ -427,6 +427,7 @@ details[open] summary { margin-bottom: 8px; }
   <ol>
     <li>En <span class="ruta">Escuela › Inscripciones</span> escribe el <b>nombre del período</b> (por ejemplo 2027) y el <b>mes en que empiezan las clases</b>.</li>
     <li>Pulsa <span class="boton">Abrir inscripciones</span>. La portada del sitio muestra el aviso <b>Inscríbete aquí</b>.</li>
+    <li>En <b>Días para pagar la inscripción</b> decides cuándo vence ese cargo (0 = el mismo día; viene en 7). Vale para quienes apruebes, inscribas o renueves desde ese momento.</li>
     <li>Abre <b>Mensaje de campaña para compartir</b>: cópialo o envíalo por WhatsApp. Lleva el enlace fijo <span class="ruta">{{direccion}}/inscripciones</span>.</li>
     <li>Cuando termine la temporada, pulsa <span class="boton sec">Cerrar inscripciones</span>. El enlace dirá que están cerradas.</li>
   </ol>
@@ -435,22 +436,22 @@ details[open] summary { margin-bottom: 8px; }
   <h3>Revisar y aprobar</h3>
   <ul>
     <li>Cada solicitud muestra la edad que tendrá al empezar las clases y el <b>grupo sugerido</b>. Para que haya sugerencia, pon la edad mínima y máxima de cada grupo en <span class="ruta">Escuela › Niveles</span>.</li>
-    <li>Confirma o cambia el grupo y pulsa <span class="boton">Aprobar</span>. Se crea el cargo de inscripción. La primera mensualidad es la del mes en que empiezan las clases.</li>
+    <li>Confirma o cambia el grupo, elige la <b>Primera mensualidad</b> (desde qué mes se le cobra: viene puesto el de inicio de clases) y pulsa <span class="boton">Aprobar</span>. Se crea el cargo de inscripción.</li>
     <li>Pulsa <span class="boton">Avisar por WhatsApp</span>. El mensaje ya lleva el grupo, el horario, el monto y un enlace para que el representante <b>cree su clave</b> y entre a pagar. El enlace vale 7 días y sirve una sola vez.</li>
   </ul>
   <figure><img src="{{img 11b-inscripciones}}" alt="Pantalla Inscripciones con el interruptor, el mensaje de campaña y una solicitud con grupo sugerido"><figcaption>Inscripciones: abrir, compartir y aprobar.</figcaption></figure>
 
   <h3>Renovar a los alumnos de antes</h3>
-  <p>En la pestaña <b>Renovaciones</b> ves quién falta y quién ya se inscribió en el período. <span class="boton sec">Preguntar por WhatsApp</span> abre el mensaje listo y <span class="boton">Renovar</span> crea su cargo de inscripción (con 7 días para pagarlo). También puedes cambiarlo de grupo. A nadie se le cobra dos veces el mismo período.</p>
+  <p>En la pestaña <b>Renovaciones</b> ves quién falta y quién ya se inscribió en el período. <span class="boton sec">Preguntar por WhatsApp</span> abre el mensaje listo y <span class="boton">Renovar</span> crea su cargo de inscripción. También puedes cambiarlo de grupo y elegir la <b>Primera mensualidad</b>: en los alumnos activos, <b>Sin cambios</b> los deja pagando como venían. A nadie se le cobra dos veces el mismo período.</p>
 
   <h3>En persona</h3>
-  <p><span class="boton">Inscribir en persona</span> funciona siempre, aunque las inscripciones estén cerradas. Si escribes el correo del representante, se crea su cuenta: avísale desde la ficha para que ponga su clave.</p>
+  <p><span class="boton">Inscribir en persona</span> funciona siempre, aunque las inscripciones estén cerradas. Elige ahí también la <b>Primera mensualidad</b>. Si escribes el correo del representante, se crea su cuenta: avísale desde la ficha para que ponga su clave.</p>
 
   <h3>La ficha del estudiante</h3>
   <p>En <span class="ruta">Escuela › Estudiantes</span>, toca un nombre. La ficha tiene pestañas:</p>
   <ul>
     <li><b>Resumen:</b> sus datos y los del representante. <span class="boton sec">Editar</span> abre el formulario para cambiar el nivel, poner una <b>beca</b> (porcentaje de descuento en la mensualidad) o cambiar el estado.</li>
-    <li><b>Estado de cuenta:</b> sus cargos (inscripción, mensualidades, vestuario…). Para cobrar en la escuela, marca los cargos, elige la forma de pago y pulsa <span class="boton">Registrar cobro y emitir recibo</span>. Con <span class="boton sec">Agregar cargo</span> sumas otros cobros.</li>
+    <li><b>Estado de cuenta:</b> sus cargos (inscripción, mensualidades, vestuario…). Para cobrar en la escuela, marca los cargos, elige la forma de pago y pulsa <span class="boton">Registrar cobro y emitir recibo</span> (ver <b>Cobrar y pagos en partes</b>). Con <span class="boton sec">Agregar cargo</span> sumas otros cobros.</li>
     <li><b>Acceso al portal:</b> dar acceso al representante, enviarle un enlace nuevo para crear su clave o cambiársela si la olvidó.</li>
   </ul>
   <figure><img src="{{img 11-estudiante}}" alt="Ficha de una estudiante con pestañas Resumen, Estado de cuenta y Acceso al portal"><figcaption>La ficha de un estudiante.</figcaption></figure>
@@ -459,9 +460,21 @@ details[open] summary { margin-bottom: 8px; }
   <h3>Mensualidades y cobranza</h3>
   <ul>
     <li>Cada mes se genera sola la mensualidad de cada estudiante activo, con su beca aplicada.</li>
-    <li>El representante la paga desde su portal y reporta la referencia. Tú la confirmas en <span class="ruta">Escuela › Cobranza</span> y se emite un <b>recibo numerado</b>.</li>
+    <li>El representante la paga desde su portal y reporta la referencia. Si pagó solo una parte, marca <b>Pagué menos que ese total</b> y escribe cuánto. Tú lo confirmas en <span class="ruta">Escuela › Cobranza</span> y se emite un <b>recibo numerado</b>.</li>
     <li>Pasado el día de vencimiento, lo no pagado aparece <b>En mora</b>, con un botón para recordárselo por WhatsApp.</li>
   </ul>
+
+  <h3>Cobrar y pagos en partes</h3>
+  <p>Cuando pagan todo, es un toque: en la ficha, marca los cargos y pulsa <span class="boton">Registrar cobro y emitir recibo</span>; en Cobranza, <span class="boton">Confirmar pago</span>. Para todo lo demás (en Cobranza, abre <b>Cambiar el monto o a qué se aplica</b>):</p>
+  <ul>
+    <li><b>Monto recibido (USD):</b> escribe lo que de verdad te pagaron. Debajo aparece en bolívares.</li>
+    <li><b>A qué se aplica:</b> el dinero se reparte solo, del cargo más antiguo al más nuevo. Puedes marcar otros cargos (también de los hermanos) y cambiar cuánto va a cada uno.</li>
+    <li><b>Si queda algo sin pagar:</b> elige <b>Dejar pendiente</b> o <b>Perdonar</b>. Por ejemplo, la mensualidad es $15 y pagan $10: los $5 quedan debiendo, o se los perdonas.</li>
+    <li><b>+ Adelantar un mes:</b> crea la mensualidad de un mes que viene (hasta 12) solo para ese alumno y le aplica el pago. No se vuelve a cobrar.</li>
+    <li>Todo el dinero recibido tiene que quedar aplicado. No se guarda saldo a favor.</li>
+  </ul>
+  <figure><img src="{{img 11c-cobro}}" alt="Cobrar en la escuela: se reciben $20 de una mensualidad de $30 y se elige dejar pendientes o perdonar los $10"><figcaption>Cobrar una parte: decides qué pasa con lo que falta.</figcaption></figure>
+  <p>En el estado de cuenta, <span class="boton sec">Perdonar lo que falta</span> quita la deuda aunque no hayan pagado nada, y <span class="boton sec">Quitar el perdón</span> la devuelve. El motivo es una nota interna: el representante solo ve <b>Descuento de la escuela</b>. Lo perdonado no cuenta como dinero cobrado. Un cargo que ya tiene dinero abonado no se puede anular: se perdona.</p>
 </section>
 
 <!-- ===================================================== 7 -->

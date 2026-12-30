@@ -74,7 +74,8 @@ export async function accionGuardarInscripciones(f: FormData) {
     const antes = await e.leerInscripciones();
     const abierto = accion === "abrir" ? true : accion === "cerrar" ? false : antes.abierto;
     // Cerrar siempre funciona, aunque los campos estén a medias.
-    await e.guardarInscripciones(accion === "cerrar" ? { ...antes, abierto } : { abierto, periodo: txt(f, "periodo"), mesInicio: txt(f, "mesInicio") });
+    const dias = txt(f, "diasPago");
+    await e.guardarInscripciones(accion === "cerrar" ? { ...antes, abierto } : { abierto, periodo: txt(f, "periodo"), mesInicio: txt(f, "mesInicio"), diasPago: dias === "" ? antes.diasPago : Number(dias) });
     updateTag("config");
   } catch (x) { destino = conError("/admin/inscripciones", x); }
   redirect(destino);
@@ -107,18 +108,18 @@ export async function accionRenovar(f: FormData) {
   const ficha = txt(f, "desde") === "ficha";
   const ruta = ficha ? `/admin/estudiantes/${id}` : "/admin/inscripciones?tab=renovar";
   let destino = `${ruta}${ficha ? "?" : "&"}ok=${Date.now()}`;
-  try { await e.renovarEstudiante(id, entero(f, "nivelId"), (await getConfig()).cobros.diaVencimiento); }
+  try { await e.renovarEstudiante(id, entero(f, "nivelId"), (await getConfig()).cobros.diaVencimiento, txt(f, "primera")); }
   catch (x) { destino = conError(ruta, x); }
   redirect(destino);
 }
 
 export async function pagarCargos(_: Estado, f: FormData): Promise<Estado> {
   const s = await exigirRepresentante();
-  const valores = { metodo: txt(f, "metodo"), referencia: txt(f, "referencia"), capturaUrl: captura(f) ?? "" };
+  const valores = { metodo: txt(f, "metodo"), referencia: txt(f, "referencia"), capturaUrl: captura(f) ?? "", montoUsd: txt(f, "montoUsd") };
   let id: number;
   try {
     const tasa = await getTasa();
-    id = await e.reportarPagoEscuela({ usuarioId: s.id, cargoIds: f.getAll("cargo").map(Number), metodo: valores.metodo, referencia: valores.referencia, capturaUrl: captura(f), tasa: tasa?.valor ?? null, esEquipo: false });
+    id = await e.reportarPagoEscuela({ usuarioId: s.id, cargoIds: f.getAll("cargo").map(Number), metodo: valores.metodo, referencia: valores.referencia, capturaUrl: captura(f), tasa: tasa?.valor ?? null, montoUsd: txt(f, "montoUsd"), esEquipo: false });
   } catch (x) {
     return { error: mensaje(x), valores };
   }
@@ -132,7 +133,7 @@ export async function accionAprobar(f: FormData) {
   const id = entero(f, "id");
   let destino = `/admin/inscripciones?aprobado=${id}&ok=${Date.now()}`;
   try {
-    await e.aprobarInscripcion(id, (await getConfig()).cobros.diaVencimiento, entero(f, "nivelId"));
+    await e.aprobarInscripcion(id, (await getConfig()).cobros.diaVencimiento, entero(f, "nivelId"), txt(f, "primera"));
     const [est] = await db().select().from(estudiantes).where(eq(estudiantes.id, id));
     if (est?.repCorreo) await enviarCorreo(est.repCorreo, "Inscripción aprobada", `Hola ${est.repNombre}:\n\n${est.nombres} ${est.apellidos} fue admitido en la escuela. Entra al portal para ver y pagar la inscripción:\n${urlBase()}/portal\n\nTu usuario es este correo. Si todavía no tienes clave, la escuela te envía por WhatsApp el enlace para crearla.\n\nA-Nelo Escénico`);
   } catch (x) { destino = conError("/admin/inscripciones", x); }
@@ -162,7 +163,7 @@ export async function guardarEstudiante(f: FormData) {
   // Creado por el equipo: entra directamente como activo, con su inscripción y mensualidad.
   const [nuevo] = await db().insert(estudiantes).values(datos).returning();
   let destino = `/admin/estudiantes/${nuevo.id}?ok=${Date.now()}`;
-  try { await e.aprobarInscripcion(nuevo.id, (await getConfig()).cobros.diaVencimiento); } catch (x) { destino = conError(`/admin/estudiantes/${nuevo.id}`, x); }
+  try { await e.aprobarInscripcion(nuevo.id, (await getConfig()).cobros.diaVencimiento, undefined, txt(f, "primera")); } catch (x) { destino = conError(`/admin/estudiantes/${nuevo.id}`, x); }
   redirect(destino);
 }
 
@@ -210,16 +211,39 @@ export async function accionAnularCargo(f: FormData) {
   redirect(destino);
 }
 
+/** Lee el reparto que armó el formulario. Los saldos se recalculan en el servidor. */
+function leerReparto(f: FormData): e.Reparto {
+  let lineas: unknown;
+  try { lineas = JSON.parse(txt(f, "reparto")); } catch { lineas = null; }
+  if (!Array.isArray(lineas) || lineas.length > 60 || lineas.some((l) => !l || typeof l !== "object")) throw new e.ErrorEscuela("No se pudo leer el reparto. Actualiza la página.");
+  return { recibido: txt(f, "recibido"), lineas: lineas as e.Linea[] };
+}
+
 /** Cobro hecho en la escuela (efectivo, punto, o pago móvil verificado en el momento). */
-export async function cobrarEnEscuela(f: FormData) {
+export async function cobrarEnEscuela(_: Estado, f: FormData): Promise<Estado> {
   const s = await exigirAdmin();
   const id = entero(f, "estudianteId");
-  let destino: string;
+  let recibo: number;
   try {
     const tasa = await getTasa();
-    const r = await e.reportarPagoEscuela({ usuarioId: s.id, cargoIds: f.getAll("cargo").map(Number), metodo: txt(f, "metodo"), referencia: txt(f, "referencia"), capturaUrl: null, tasa: tasa?.valor ?? null, esEquipo: true });
-    destino = `/admin/estudiantes/${id}?tab=cuenta&recibo=${r}`;
-  } catch (x) { destino = conError(`/admin/estudiantes/${id}?tab=cuenta`, x); }
+    recibo = await e.cobrarPago({ usuarioId: s.id, estudianteId: id, metodo: txt(f, "metodo"), referencia: txt(f, "referencia"), tasa: tasa?.valor ?? null, diaVencimiento: (await getConfig()).cobros.diaVencimiento, reparto: leerReparto(f) });
+  } catch (x) { return { error: mensaje(x) }; }
+  redirect(`/admin/estudiantes/${id}?tab=cuenta&recibo=${recibo}&ok=${Date.now()}`);
+}
+
+export async function accionPerdonar(f: FormData) {
+  const s = await exigirAdmin();
+  const id = entero(f, "estudianteId");
+  let destino = `/admin/estudiantes/${id}?tab=cuenta&ok=${Date.now()}`;
+  try { await e.perdonarCargo(entero(f, "id"), s.id, txt(f, "motivo")); } catch (x) { destino = conError(`/admin/estudiantes/${id}?tab=cuenta`, x); }
+  redirect(destino);
+}
+
+export async function accionQuitarPerdon(f: FormData) {
+  await exigirAdmin();
+  const id = entero(f, "estudianteId");
+  let destino = `/admin/estudiantes/${id}?tab=cuenta&ok=${Date.now()}`;
+  try { await e.quitarPerdon(entero(f, "id")); } catch (x) { destino = conError(`/admin/estudiantes/${id}?tab=cuenta`, x); }
   redirect(destino);
 }
 
@@ -228,15 +252,28 @@ async function avisarReporte(id: number, asunto: string, texto: string) {
   if (r) await enviarCorreo(r.correo, asunto, `Hola ${r.nombre}:\n\n${texto}\n\nA-Nelo Escénico`);
 }
 
+const avisarConfirmado = (id: number) => avisarReporte(id, "Pago confirmado: tu recibo está listo", `Confirmamos tu pago. Puedes ver e imprimir el recibo aquí:\n${urlBase()}/recibo/${id}`);
+
 export async function accionConfirmarReporte(f: FormData) {
   const s = await exigirAdmin();
   const id = entero(f, "id");
   let destino = `/admin/cobranza?ok=${Date.now()}`;
   try {
     await e.confirmarReporte(id, s.id);
-    await avisarReporte(id, "Pago confirmado: tu recibo está listo", `Confirmamos tu pago. Puedes ver e imprimir el recibo aquí:\n${urlBase()}/recibo/${id}`);
+    await avisarConfirmado(id);
   } catch (x) { destino = conError("/admin/cobranza", x); }
   redirect(destino);
+}
+
+/** Confirma corrigiendo el monto o moviendo el dinero a otros cargos. */
+export async function accionConfirmarConReparto(_: Estado, f: FormData): Promise<Estado> {
+  const s = await exigirAdmin();
+  const id = entero(f, "id");
+  try {
+    await e.confirmarReporte(id, s.id, { ...leerReparto(f), diaVencimiento: (await getConfig()).cobros.diaVencimiento });
+    await avisarConfirmado(id);
+  } catch (x) { return { error: mensaje(x) }; }
+  redirect(`/admin/cobranza?ok=${Date.now()}`);
 }
 
 export async function accionRechazarReporte(f: FormData) {

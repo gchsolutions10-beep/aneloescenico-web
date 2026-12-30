@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -16,7 +16,14 @@ async function Recibo({ params }: Props) {
   if (!s) redirect("/ingresar");
   const [r] = await db().select().from(schema.reportesPago).where(eq(schema.reportesPago.id, Number((await params).id) || 0));
   // Solo lo ve quien pagó o el equipo. A los demás se les responde igual que si no existiera.
-  if (!r || r.estado !== "confirmado" || (s.rol === "representante" && r.usuarioId !== s.id)) notFound();
+  if (!r || r.estado !== "confirmado") notFound();
+  if (s.rol === "representante" && r.usuarioId !== s.id) {
+    // También lo ve la familia a cuyos cargos se abonó (por ejemplo, un cobro hecho en la escuela).
+    const { abonos, cargos, estudiantes } = schema;
+    const [suyo] = await db().select({ id: abonos.id }).from(abonos).innerJoin(cargos, eq(abonos.cargoId, cargos.id)).innerJoin(estudiantes, eq(cargos.estudianteId, estudiantes.id))
+      .where(and(eq(abonos.reporteId, r.id), eq(estudiantes.representanteId, s.id))).limit(1);
+    if (!suyo) notFound();
+  }
   const { escuela } = await getConfig();
   const [pagador] = r.usuarioId ? await db().select().from(schema.usuarios).where(eq(schema.usuarios.id, r.usuarioId)) : [];
   return (
@@ -31,7 +38,12 @@ async function Recibo({ params }: Props) {
         {pagador?.rol === "representante" && <p style={{ margin: "10px 0 0" }}><small>Recibimos de</small><br /><b>{pagador.nombre}</b>{pagador.cedula ? ` · C.I. ${pagador.cedula}` : ""}</p>}
         <table>
           <thead><tr><th>Concepto</th><th>Estudiante</th><th>Monto</th></tr></thead>
-          <tbody>{r.detalle.map((d, i) => <tr key={i}><td>{d.concepto}</td><td>{d.estudiante}</td><td>{usd(d.monto)}</td></tr>)}</tbody>
+          <tbody>{r.detalle.map((d, i) => (
+            <tr key={i}>
+              <td>{d.abono ? "Abono a " : ""}{d.concepto}{d.descuento ? <><br /><small>Descuento de la escuela {usd(d.descuento)}</small></> : null}{d.queda ? <><br /><small>Queda pendiente {usd(d.queda)}</small></> : null}</td>
+              <td>{d.estudiante}</td><td>{usd(d.monto)}</td>
+            </tr>
+          ))}</tbody>
           <tfoot><tr><th colSpan={2}>Total</th><th>{usd(r.montoUsd)}</th></tr></tfoot>
         </table>
         <p style={{ margin: 0 }}><small>Forma de pago</small><br />{METODOS_ESCUELA[r.metodo]}{r.referencia ? ` · referencia ${r.referencia}` : ""}{r.montoBs ? ` · ${bs(r.montoBs)} a la tasa BCV de ${bs(r.tasa!)}` : ""}</p>

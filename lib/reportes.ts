@@ -2,6 +2,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { saldoSql } from "./escuela";
 
 const dia = (col: string) => sql.raw(`(${col} AT TIME ZONE 'America/Caracas')::date`);
 export const esFecha = (v: string | undefined): v is string => Boolean(v && /^\d{4}-\d{2}-\d{2}$/.test(v));
@@ -25,7 +26,7 @@ export function movimientos(desde: string, hasta: string, usuarioId?: number) {
       WHERE p.estado = 'confirmado' AND p.confirmado_el IS NOT NULL
       UNION ALL
       SELECT 'Escuela', ${dia("r.confirmado_el")}::text, to_char(r.confirmado_el AT TIME ZONE 'America/Caracas', 'HH24:MI'),
-             coalesce(u.nombre, '—'), (SELECT string_agg((d->>'concepto') || ' (' || (d->>'estudiante') || ')', '; ') FROM jsonb_array_elements(r.detalle) d),
+             coalesce(u.nombre, '—'), (SELECT string_agg(CASE WHEN d->>'abono' = 'true' THEN 'Abono a ' ELSE '' END || (d->>'concepto') || ' (' || (d->>'estudiante') || ')', '; ') FROM jsonb_array_elements(r.detalle) d),
              coalesce(rep.nombre, ''), r.metodo, r.referencia, r.monto_usd::text, r.monto_bs::text, r.revisado_por,
              'Recibo ' || lpad(r.numero_recibo::text, 5, '0'), r.confirmado_el
       FROM reportes_pago r LEFT JOIN usuarios u ON u.id = r.revisado_por LEFT JOIN usuarios rep ON rep.id = r.usuario_id AND rep.rol = 'representante'
@@ -61,8 +62,8 @@ export function listaEstudiantes() {
   return filas<FilaEstudiante>(sql`
     SELECT e.apellidos, e.nombres, n.nombre AS nivel, e.estado, e.beca_pct AS beca, e.fecha_ingreso::text AS ingreso,
       e.rep_nombre AS representante, e.rep_cedula AS cedula, e.rep_telefono AS telefono, e.rep_correo AS correo,
-      coalesce((SELECT sum(c.monto_usd) FROM cargos c WHERE c.estudiante_id = e.id AND c.estado = 'pendiente'), 0)::text AS debe,
-      coalesce((SELECT sum(c.monto_usd) FROM cargos c WHERE c.estudiante_id = e.id AND c.estado = 'pendiente' AND c.vence_el < (now() AT TIME ZONE 'America/Caracas')::date), 0)::text AS vencido
+      coalesce((SELECT sum(${saldoSql("c")}) FROM cargos c WHERE c.estudiante_id = e.id AND c.estado = 'pendiente'), 0)::text AS debe,
+      coalesce((SELECT sum(${saldoSql("c")}) FROM cargos c WHERE c.estudiante_id = e.id AND c.estado = 'pendiente' AND c.vence_el < (now() AT TIME ZONE 'America/Caracas')::date), 0)::text AS vencido
     FROM estudiantes e LEFT JOIN niveles n ON n.id = e.nivel_id WHERE e.estado <> 'rechazado' ORDER BY e.apellidos, e.nombres`);
 }
 

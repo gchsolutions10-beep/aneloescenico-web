@@ -103,9 +103,9 @@ export default function Manual() {
         <ol>
           <li>En Inscripciones escribe el nombre del período y el mes en que empiezan las clases, y pulsa Abrir inscripciones. Comparte el mensaje de campaña con el enlace /inscripciones.</li>
           <li>El representante llena un solo formulario (con todos sus hijos), sin crear clave. Las solicitudes llegan a Inscripciones.</li>
-          <li>Revisa la edad y el grupo sugerido, confirma o cambia el grupo y pulsa Aprobar. Se genera la inscripción; la primera mensualidad es la del mes de inicio de clases.</li>
+          <li>Revisa la edad y el grupo sugerido, confirma o cambia el grupo, elige la Primera mensualidad (desde qué mes se le cobra) y pulsa Aprobar. Se genera la inscripción, que vence en los Días para pagar la inscripción que pongas junto al período (0 = el mismo día).</li>
           <li>Pulsa Avisar por WhatsApp: el mensaje lleva un enlace para que cree su clave y entre a pagar. Si venció o se perdió, genera otro desde su ficha.</li>
-          <li>Para los alumnos de antes, usa la pestaña Renovaciones.</li>
+          <li>Para los alumnos de antes, usa la pestaña Renovaciones. En Primera mensualidad, “Sin cambios” los deja pagando como venían.</li>
           <li>Si se inscribe en la escuela, usa Inscribir en persona. Con su correo se crea la cuenta; avísale desde su ficha.</li>
           <li>En la ficha cambias nivel, beca y estado, agregas cargos (vestuario, talleres) y cobras en persona.</li>
         </ol>
@@ -116,6 +116,9 @@ export default function Manual() {
         <ol>
           <li>Cada mes se genera sola la mensualidad de cada estudiante activo, con su beca aplicada. El día de vencimiento se fija en Cobros y tasa.</li>
           <li>El representante la paga desde su portal y reporta la referencia. Tú la confirmas en Cobranza y se emite el recibo numerado.</li>
+          <li>Para cobrar en la escuela, en la ficha (Estado de cuenta) marca los cargos y pulsa Registrar cobro y emitir recibo. Si te pagan menos, escribe el Monto recibido y elige Dejar pendiente o Perdonar lo que falta.</li>
+          <li>Un pago puede repartirse entre varios meses y hermanos, o usarse para Adelantar un mes. Al confirmar un pago reportado, abre Cambiar el monto o a qué se aplica.</li>
+          <li>Perdonar lo que falta deja un cargo sin deuda sin contarlo como dinero cobrado; Quitar el perdón lo deshace. El representante ve “Descuento de la escuela”, nunca el motivo.</li>
           <li>Pasado el vencimiento, lo no pagado aparece En mora, con un botón para recordarle por WhatsApp.</li>
           <li>Con el correo configurado, el sitio envía recordatorios tres días antes del vencimiento y al entrar en mora.</li>
         </ol>

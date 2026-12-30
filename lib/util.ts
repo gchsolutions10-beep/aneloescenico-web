@@ -1,3 +1,6 @@
+/** Para comparar lo que se escribe en un buscador: sin acentos, sin mayúsculas y sin espacios de más. */
+export const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
 export function slugify(texto: string): string {
   return texto
     .normalize("NFD").replace(/[̀-ͯ]/g, "")

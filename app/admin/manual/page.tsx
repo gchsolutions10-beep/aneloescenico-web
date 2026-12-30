@@ -9,13 +9,14 @@ export default function Manual() {
       <section className="panel">
         <h2>Lo básico</h2>
         <ul>
-          <li>El menú de la izquierda está agrupado: Taquilla, Funciones, Escuela, Sitio web, Reportes y Ajustes. Toca el nombre de un grupo para plegarlo. Los números dorados avisan de lo que espera atención.</li>
+          <li>El menú de la izquierda está agrupado: Taquilla, Funciones, Escuela, Sitio web, Reportes y Ajustes. Toca el nombre de un grupo para plegarlo. Arriba están el buscador (pantallas y alumnos), la tasa BCV y Vender entradas. Los números dorados avisan de lo que espera atención.</li>
+          <li>En Inscripciones, Estudiantes y Cobranza, al tocar una fila su ficha se abre a la derecha (en el teléfono, a pantalla completa). Se cierra con ✕, Esc o Atrás.</li>
           <li>Cada pantalla muestra primero su lista. Los formularios (nueva función, nuevo nivel, editar datos…) se abren en un panel a la derecha y se cierran solos al guardar; un aviso abajo confirma que se guardó.</li>
           <li>Los tres puntos de cada fila tienen las acciones menos usadas: editar, cambiar el estado, borrar.</li>
           <li>Antes de borrar algo importante, una ventana explica qué se pierde y pide confirmación.</li>
           <li>Todo lo que guardas aparece en el sitio de inmediato.</li>
           <li>Las fotos se ajustan solas al tamaño correcto al subirlas. No hace falta editarlas antes.</li>
-          <li>En el teléfono, el menú se abre con el botón de tres rayas de arriba a la izquierda.</li>
+          <li>En el teléfono, abajo están los accesos principales y “Más” abre el menú completo. En una tablet el menú queda en íconos y se despliega con el botón de tres rayas.</li>
           <li>Al terminar en un equipo compartido, pulsa Salir.</li>
         </ul>
       </section>
@@ -101,13 +102,13 @@ export default function Manual() {
       <section className="panel">
         <h2>Inscripciones y estudiantes</h2>
         <ol>
-          <li>En Inscripciones escribe el nombre del período y el mes en que empiezan las clases, y pulsa Abrir inscripciones. Comparte el mensaje de campaña con el enlace /inscripciones.</li>
+          <li>En Inscripciones, en “Inscripciones en el sitio”, escribe el nombre del período y el mes en que empiezan las clases, y pulsa Abrir inscripciones. Comparte el mensaje de campaña con el enlace /inscripciones.</li>
           <li>El representante llena un solo formulario (con todos sus hijos), sin crear clave. Las solicitudes llegan a Inscripciones.</li>
-          <li>Revisa la edad y el grupo sugerido, confirma o cambia el grupo, elige la Primera mensualidad (desde qué mes se le cobra) y pulsa Aprobar. Se genera la inscripción, que vence en los Días para pagar la inscripción que pongas junto al período (0 = el mismo día).</li>
+          <li>Toca la solicitud, revisa la edad y el grupo sugerido, confirma o cambia el grupo, elige la Primera mensualidad (desde qué mes se le cobra) y pulsa Aprobar. Se genera la inscripción, que vence en los Días para pagar la inscripción que pongas junto al período (0 = el mismo día).</li>
           <li>Pulsa Avisar por WhatsApp: el mensaje lleva un enlace para que cree su clave y entre a pagar. Si venció o se perdió, genera otro desde su ficha.</li>
-          <li>Para los alumnos de antes, usa la pestaña Renovaciones. En Primera mensualidad, “Sin cambios” los deja pagando como venían.</li>
+          <li>Para los alumnos de antes, usa la pestaña Renovaciones y toca al alumno. En Primera mensualidad, “Sin cambios” los deja pagando como venían.</li>
           <li>Si se inscribe en la escuela, usa Inscribir en persona. Con su correo se crea la cuenta; avísale desde su ficha.</li>
-          <li>En la ficha cambias nivel y estado, pones la beca, agregas cargos (vestuario, talleres) y cobras en persona.</li>
+          <li>En Estudiantes, toca un nombre para ver su ficha resumida y cobrarle. En “Abrir la ficha completa” cambias nivel y estado, pones la beca, agregas cargos (vestuario, talleres) y cobras en persona.</li>
         </ol>
       </section>
 
@@ -118,11 +119,11 @@ export default function Manual() {
           <li><b>Becas:</b> en la ficha pulsa Poner beca (o marca Tiene beca al aprobar, inscribir en persona o renovar). Elige porcentaje, desde qué mes, cuánto dura y si cubre la mensualidad, la inscripción o ambas. Con 100% el mes aparece como “Becado”, sin deuda ni recordatorios, y al terminar vuelve a cobrarse solo.</li>
           <li>Al poner, cambiar o quitar una beca, “Aplicar también a lo que está pendiente” recalcula lo que aún no se ha pagado. Lo pagado o abonado no cambia. En el Inicio aparecen las becas por terminar, con el botón Extender.</li>
           <li><b>Acordar un precio:</b> en la ficha (Estado de cuenta), antes de que paguen, marca los cargos del alumno y de sus hermanos y escribe el total acordado. El descuento se reparte solo y la familia ve “Descuento de la escuela”. Los hermanos deben tener el mismo correo del representante.</li>
-          <li>El representante la paga desde su portal y reporta la referencia. Tú la confirmas en Cobranza y se emite el recibo numerado.</li>
+          <li>El representante la paga desde su portal y reporta la referencia. Tú la confirmas en Cobranza (toca el pago y pulsa Confirmar pago) y se emite el recibo numerado.</li>
           <li>Para cobrar en la escuela, en la ficha (Estado de cuenta) marca los cargos y pulsa Registrar cobro y emitir recibo. Si te pagan menos, escribe el Monto recibido y elige Dejar pendiente o Perdonar lo que falta.</li>
           <li>Un pago puede repartirse entre varios meses y hermanos, o usarse para Adelantar un mes. Al confirmar un pago reportado, abre Cambiar el monto o a qué se aplica.</li>
           <li>Perdonar lo que falta deja un cargo sin deuda sin contarlo como dinero cobrado; Quitar el perdón lo deshace. El representante ve “Descuento de la escuela”, nunca el motivo.</li>
-          <li>Pasado el vencimiento, lo no pagado aparece En mora, con un botón para recordarle por WhatsApp.</li>
+          <li>Pasado el vencimiento, lo no pagado aparece En mora, en la pestaña En mora de Cobranza, donde puedes cobrarle o recordarle por WhatsApp.</li>
           <li>Con el correo configurado, el sitio envía recordatorios tres días antes del vencimiento y al entrar en mora.</li>
         </ol>
       </section>

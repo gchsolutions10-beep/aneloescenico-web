@@ -83,7 +83,7 @@ async function Ficha({ params, searchParams }: Props) {
       <>
         <div className="encabezado"><div><h1>Inscribir estudiante</h1><p>Al inscribirlo queda activo y se genera su inscripción. La mensualidad empieza en el mes que elijas.</p></div><Link className="btn sec" href="/admin/estudiantes">← Volver</Link></div>
         <Resultado searchParams={searchParams} />
-        <section className="panel" style={{ maxWidth: 760 }}><FormEstudiante niveles={lista} primera={primera} /></section>
+        <section className="panel"><FormEstudiante niveles={lista} primera={primera} /></section>
       </>
     );
   }
@@ -131,8 +131,8 @@ async function Ficha({ params, searchParams }: Props) {
     <>
       <section className="panel ficha-cab">
         <span className="avatar" aria-hidden="true">{iniciales}</span>
-        <div style={{ display: "grid", gap: 8, flex: "1 1 260px", minWidth: 0 }}>
-          <h1 style={{ fontSize: "1.5rem" }}>{e.nombres} {e.apellidos}</h1>
+        <div style={{ display: "grid", gap: 4, flex: "1 1 260px", minWidth: 0 }}>
+          <h1>{e.nombres} {e.apellidos}</h1>
           <div className="acciones">
             {nivel && <span className="pastilla" style={{ background: "#f7e7e9", color: "var(--a-vino)" }}>Nivel {nivel.nombre}</span>}
             <span className={`pastilla ${e.estado === "activo" ? "si" : e.estado === "solicitud" ? "oro" : ""}`}>{e.estado === "solicitud" ? "Solicitud sin aprobar" : ESTADOS_ESTUDIANTE[e.estado]}{e.fechaIngreso && e.estado === "activo" ? ` desde ${dia(e.fechaIngreso)}` : ""}</span>
@@ -164,7 +164,7 @@ async function Ficha({ params, searchParams }: Props) {
 
       {tab === "resumen" && (
         <>
-          <div className="doble">
+          <div className="ficha-tarjetas">
             <section className="panel">
               <div className="cab">
                 <h2>Datos del estudiante</h2>
@@ -180,8 +180,7 @@ async function Ficha({ params, searchParams }: Props) {
                 {e.notas && <div style={{ gridColumn: "1 / -1" }}><dt>Notas internas</dt><dd>{e.notas}</dd></div>}
               </dl>
             </section>
-            <div style={{ display: "grid", gap: 16 }}>
-              <section className="panel" style={{ gap: 10 }}>
+              <section className="panel" style={{ gap: 8 }}>
                 <div className="cab">
                   <h2>Beca</h2>
                   <Cajon key={q.ok ?? "beca"} titulo="Beca" boton={conBeca ? "Cambiar beca" : "Poner beca"} botonClase="btn sec chico" descripcion={`${e.nombres} ${e.apellidos}`}>
@@ -235,7 +234,6 @@ async function Ficha({ params, searchParams }: Props) {
                 {debe > 0 ? <span>Debe <strong style={{ color: vencido ? "var(--a-mal)" : undefined }}>{usd(debe)}</strong>{vencido ? `, de los cuales ${usd(vencido)} ya vencieron` : ""}</span> : <span>Al día</span>}
                 <Link href={`${base}?tab=cuenta`} style={{ fontSize: 13, fontWeight: 600, textDecoration: "none" }}>Ver el estado de cuenta →</Link>
               </section>
-            </div>
           </div>
           <Suspense fallback={null}><ZonaBorrar id={e.id} nombre={`${e.nombres} ${e.apellidos}`} /></Suspense>
         </>
@@ -265,6 +263,8 @@ async function Ficha({ params, searchParams }: Props) {
             </Cajon>
             </div>
           </div>
+          <div className={reparto.length > 0 || adelantos.length > 0 ? "cuenta-dos" : undefined}>
+          <div style={{ display: "grid", gap: 8, alignContent: "start", minWidth: 0 }}>
           {susCargos.length === 0 ? <div className="vacio"><p>Sin cargos todavía.</p></div> : (
             <div className="tabla tarjetas-e"><table>
               <thead><tr><th>Concepto</th><th>Vence</th><th>Monto</th><th>Estado</th></tr></thead>
@@ -314,12 +314,6 @@ async function Ficha({ params, searchParams }: Props) {
               </tbody>
             </table></div>
           )}
-          {(reparto.length > 0 || adelantos.length > 0) && (
-            <div className="cobro" style={{ borderTop: "1px solid var(--a-linea)", paddingTop: 16 }}>
-              <div><h3>Cobrar en la escuela</h3><span className="tenue" style={{ fontSize: 13 }}>Pendiente de {e.nombres}: {usd(debe)}</span></div>
-              <Reparto key={q.ok ?? "cobro"} modo="cobrar" estudianteId={e.id} cargos={reparto} adelantos={adelantos} tasa={tasa?.valor ?? null} />
-            </div>
-          )}
           {anulables.length > 0 && (
             <details>
               <summary className="tenue" style={{ cursor: "pointer", fontSize: 13 }}>Anular un cargo pendiente</summary>
@@ -334,6 +328,14 @@ async function Ficha({ params, searchParams }: Props) {
               </div>
             </details>
           )}
+          </div>
+          {(reparto.length > 0 || adelantos.length > 0) && (
+            <div className="cobro">
+              <div><h3>Cobrar en la escuela</h3><span className="tenue" style={{ fontSize: 13 }}>Pendiente de {e.nombres}: {usd(debe)}</span></div>
+              <Reparto key={q.ok ?? "cobro"} modo="cobrar" estudianteId={e.id} cargos={reparto} adelantos={adelantos} tasa={tasa?.valor ?? null} />
+            </div>
+          )}
+          </div>
         </section>
       )}
 

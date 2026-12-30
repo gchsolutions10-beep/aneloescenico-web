@@ -4,8 +4,6 @@ import Link from "next/link";
 import { Suspense } from "react";
 import Cargando from "@/app/admin/loading";
 import Aviso from "@/components/panel/Aviso";
-import { Icono } from "@/components/panel/Icono";
-import type { NombreIcono } from "@/components/panel/iconos";
 import { db, schema } from "@/db";
 import { marcarAppInstalada } from "@/lib/acciones";
 import { accionExtenderBeca } from "@/lib/acciones-escuela";
@@ -21,10 +19,10 @@ type Props = { searchParams: Promise<Record<string, string>> };
 const DIAS_SEMANA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 
-function Cifra({ etiqueta, valor, detalle, icono, color, href }: { etiqueta: string; valor: string; detalle: string; icono: NombreIcono; color: string; href: string }) {
+function Cifra({ etiqueta, valor, detalle, href }: { etiqueta: string; valor: string; detalle: string; href: string }) {
   return (
     <Link href={href} className="cifra">
-      <span className="cab-cifra">{etiqueta}<span className={`burbuja ${color}`}><Icono nombre={icono} /></span></span>
+      <span className="cab-cifra">{etiqueta}</span>
       <b>{valor}</b>
       <span>{detalle}</span>
     </Link>
@@ -40,7 +38,7 @@ async function InicioAdmin({ searchParams }: Props) {
   const desdeGrafico = new Date(Date.parse(`${hoyStr}T12:00:00Z`) - (dias - 1) * 86400_000).toISOString().slice(0, 10);
   const contar = (tabla: PgTable, donde?: SQL) => db().select({ n: count() }).from(tabla).where(donde).then((r) => r[0].n);
 
-  const [{ escuela, cobros }, enVenta, slides, publicadas, nFunciones, nivelesConMonto, sinLeer, pagosEntradas, solicitudes, pagosEscuela, activos, delMes, delGrafico, entradasMes, proximas, cupos, mensualidades, mora, becas] = await Promise.all([
+  const [{ escuela, cobros }, enVenta, slides, publicadas, nFunciones, nivelesConMonto, sinLeer, pagosEntradas, solicitudes, pagosEscuela, activos, delMes, delGrafico, entradasMes, proximas, cupos, mensualidades, mora, becas, enMora] = await Promise.all([
     getConfig(),
     contar(schema.funciones, eq(schema.funciones.estado, "a_la_venta")),
     contar(schema.carrusel),
@@ -67,6 +65,7 @@ async function InicioAdmin({ searchParams }: Props) {
       FROM cargos c JOIN estudiantes e ON e.id = c.estudiante_id LEFT JOIN niveles n ON n.id = e.nivel_id
       WHERE c.estado = 'pendiente' AND c.vence_el < ${hoyStr}::date GROUP BY e.id, n.nombre ORDER BY min(c.vence_el) LIMIT 5`).then((r) => r.rows),
     becasPorTerminar(),
+    db().execute<{ n: number }>(sql`SELECT count(DISTINCT estudiante_id)::int AS n FROM cargos WHERE estado = 'pendiente' AND vence_el < ${hoyStr}::date`).then((r) => r.rows[0].n),
   ]);
 
   // Primeros pasos
@@ -98,7 +97,7 @@ async function InicioAdmin({ searchParams }: Props) {
   });
   const maximo = Math.max(1, ...porDia.map((d) => d.ent + d.esc));
   const totalGrafico = porDia.reduce((s, d) => s + d.ent + d.esc, 0);
-  const ALTO = 190;
+  const ALTO = 140;
 
   const fechaHoy = new Date(`${hoyStr}T12:00:00-04:00`);
   const horaVe = Number(new Intl.DateTimeFormat("es-VE", { hour: "numeric", hour12: false, timeZone: "America/Caracas" }).format(new Date()));
@@ -118,19 +117,18 @@ async function InicioAdmin({ searchParams }: Props) {
       {q.reiniciado && <Aviso key={q.reiniciado} mensaje="Datos reiniciados. La escuela quedó como recién instalada." />}
       <div className="encabezado">
         <div>
-          <h1>{saludo}</h1>
-          <p>{DIAS_SEMANA[fechaHoy.getDay()]} {fechaHoy.getDate()} de {MESES[fechaHoy.getMonth()]}</p>
+          <h1>Inicio</h1>
+          <p><b>{saludo}.</b> {DIAS_SEMANA[fechaHoy.getDay()]} {fechaHoy.getDate()} de {MESES[fechaHoy.getMonth()]}</p>
         </div>
         <div className="acciones">
-          <Link className="btn" href="/admin/taquilla"><Icono nombre="entrada" tam={16} />Vender entradas</Link>
           <Link className="btn sec" href="/admin/funciones">+ Nueva función</Link>
           <Link className="btn sec" href="/admin/estudiantes/nuevo">+ Inscribir estudiante</Link>
         </div>
       </div>
 
       {hechos < total && (
-        <section className="panel" aria-label="Primeros pasos" style={{ gap: 12 }}>
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px 22px" }}>
+        <section className="panel" aria-label="Primeros pasos" style={{ gap: 6 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 16px" }}>
             <div style={{ display: "grid", gap: 6, flex: "1 1 240px" }}>
               <strong>Primeros pasos · {hechos} de {total}</strong>
               <div className="progreso"><i style={{ width: `${(hechos / total) * 100}%` }} /></div>
@@ -159,16 +157,16 @@ async function InicioAdmin({ searchParams }: Props) {
       )}
 
       <section className="cifras" aria-label="Resumen del mes">
-        <Cifra etiqueta="Cobrado este mes" valor={usd(cobradoEntradas + cobradoEscuela)} detalle={`Entradas ${usd(cobradoEntradas)} · Escuela ${usd(cobradoEscuela)}`} icono="monedas" color="b-vino" href="/admin/reportes" />
-        <Cifra etiqueta="Entradas emitidas" valor={String(entradasMes.mes)} detalle={`${entradasMes.hoy} hoy · ${enVenta} ${enVenta === 1 ? "función" : "funciones"} a la venta`} icono="entrada" color="b-oro" href="/admin/funciones" />
-        <Cifra etiqueta="Por atender" valor={String(porAtender)} detalle={porAtender ? `${pagosEntradas + pagosEscuela} pagos · ${solicitudes} inscripciones` : "Todo al día"} icono="alerta" color="b-rojo" href={pagosEntradas ? "/admin/pagos" : pagosEscuela ? "/admin/cobranza" : "/admin/inscripciones"} />
-        <Cifra etiqueta="Estudiantes activos" valor={String(activos)} detalle={mora.length ? `${mora.length}${mora.length === 5 ? " o más" : ""} en mora` : "Nadie en mora"} icono="personas" color="b-verde" href="/admin/estudiantes" />
+        <Cifra etiqueta="Cobrado este mes" valor={usd(cobradoEntradas + cobradoEscuela)} detalle={`Entradas ${usd(cobradoEntradas)} · Escuela ${usd(cobradoEscuela)}`} href="/admin/reportes" />
+        <Cifra etiqueta="Entradas emitidas" valor={String(entradasMes.mes)} detalle={`${entradasMes.hoy} hoy · ${enVenta} ${enVenta === 1 ? "función" : "funciones"} a la venta`} href="/admin/funciones" />
+        <Cifra etiqueta="Por atender" valor={String(porAtender)} detalle={porAtender ? `${pagosEntradas + pagosEscuela} pagos · ${solicitudes} inscripciones` : "Todo al día"} href={pagosEntradas ? "/admin/pagos" : pagosEscuela ? "/admin/cobranza" : "/admin/inscripciones"} />
+        <Cifra etiqueta="Estudiantes activos" valor={String(activos)} detalle={enMora ? `${enMora} en mora` : "Nadie en mora"} href="/admin/estudiantes" />
       </section>
 
-      <div className="doble">
+      <div className="inicio-tres">
         <section className="panel" aria-label="Ingresos">
           <div className="cab">
-            <div><h2>Ingresos confirmados</h2><p className="tenue" style={{ fontSize: 13, marginTop: 3 }}>{usd(totalGrafico)} en los últimos {dias} días</p></div>
+            <div><h2>Ingresos confirmados</h2><p className="tenue">{usd(totalGrafico)} en los últimos {dias} días</p></div>
             <nav className="pestanas" aria-label="Rango">
               <Link href="/admin?dias=7" aria-current={dias === 7 ? "page" : undefined}>7 días</Link>
               <Link href="/admin" aria-current={dias === 14 ? "page" : undefined}>14 días</Link>
@@ -176,7 +174,7 @@ async function InicioAdmin({ searchParams }: Props) {
           </div>
           {totalGrafico === 0 ? <div className="vacio" style={{ minHeight: 160 }}><p>Aún no hay ingresos confirmados en estos días.</p></div> : (
             <>
-              <div className="grafico" role="img" aria-label={`Ingresos por día. Total ${usd(totalGrafico)}.`}>
+              <div className={`grafico dias-${dias}`} role="img" aria-label={`Ingresos por día. Total ${usd(totalGrafico)}.`}>
                 {porDia.map((d) => (
                   <div className="col" key={d.fecha} title={`${fechaCorta(new Date(`${d.fecha}T12:00:00-04:00`))} · Entradas ${usd(d.ent)} · Escuela ${usd(d.esc)}`}>
                     {d.esc > 0 && <i className="esc" style={{ height: Math.round((d.esc / maximo) * ALTO) }} />}
@@ -191,8 +189,8 @@ async function InicioAdmin({ searchParams }: Props) {
         </section>
 
         <section className="panel" aria-label="Por atender" style={{ gap: 4 }}>
-          <h2 style={{ marginBottom: 8 }}>Por atender</h2>
-          {atender.length === 0 && becas.length === 0 ? <div className="vacio" style={{ padding: "24px 0" }}><p>No hay nada pendiente.</p></div> : (
+          <h2>Por atender</h2>
+          {atender.length === 0 && becas.length === 0 ? <div className="vacio" style={{ padding: "12px 0" }}><p>No hay nada pendiente.</p></div> : (
             <div className="lista-atender">
               {atender.map((a) => (
                 <div key={a.href}>
@@ -218,11 +216,33 @@ async function InicioAdmin({ searchParams }: Props) {
             </div>
           )}
         </section>
+
+        <section className="panel" aria-label="Mensualidades" style={{ gap: 8 }}>
+          <h2>Mensualidades de {nombrePeriodo(periodoActual()).split(" ")[0]}</h2>
+          {mensualidades.total === 0 ? <p className="tenue">Aún no se han generado mensualidades este mes.</p> : (
+            <div style={{ display: "grid", gap: 6 }}>
+              <span style={{ fontSize: 13, fontVariantNumeric: "tabular-nums" }} className="tenue"><strong style={{ fontSize: 20, color: "var(--a-texto)" }}>{mensualidades.pagadas}</strong> de {mensualidades.total} al día{mensualidades.becados ? `, de ellos ${mensualidades.becados} ${mensualidades.becados === 1 ? "becado" : "becados"}` : ""}</span>
+              <span style={{ height: 10, background: "#ece8e4", borderRadius: 5, overflow: "hidden", display: "flex" }}>
+                <span style={{ width: `${(mensualidades.pagadas / mensualidades.total) * 100}%`, background: "#1f7a4d" }} />
+                <span style={{ width: `${(mensualidades.confirmar / mensualidades.total) * 100}%`, background: "#d6ab52" }} />
+              </span>
+              <span className="tenue" style={{ fontSize: 13 }}>Verde: al día · Dorado: por confirmar · Gris: pendientes</span>
+            </div>
+          )}
+          <strong style={{ fontSize: 13, color: "var(--a-mal)" }}>En mora</strong>
+          {mora.length === 0 ? <p className="tenue" style={{ fontSize: 14 }}>Nadie está en mora.</p> : mora.map((m) => (
+            <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14 }}>
+              <Link href={`/admin/estudiantes?ver=${m.id}`} style={{ flex: 1, color: "var(--a-texto)", textDecoration: "none" }}>{m.nombre}{m.nivel ? ` · ${m.nivel}` : ""}</Link>
+              <strong style={{ fontVariantNumeric: "tabular-nums" }}>{usd(m.debe)}</strong>
+              {m.telefono && <a href={enlaceWhatsApp(m.telefono, `Hola ${m.rep}. Le escribimos de ${escuela.nombre}: hay ${usd(m.debe)} pendiente. Puede pagarlo desde el portal del sitio. ¡Gracias!`)} target="_blank" rel="noopener" style={{ fontSize: 13, fontWeight: 600, textDecoration: "none", color: "var(--a-ok)" }}>WhatsApp</a>}
+            </div>
+          ))}
+          {mora.length > 0 && <Link href="/admin/cobranza" style={{ fontSize: 13, fontWeight: 600, textDecoration: "none" }}>Ver la cobranza →</Link>}
+        </section>
       </div>
 
-      <div className="doble">
-        <section className="panel" aria-label="Próximas funciones" style={{ gap: 4 }}>
-          <div className="cab" style={{ marginBottom: 8 }}><h2>Próximas funciones</h2><Link href="/admin/funciones" style={{ fontSize: 13, fontWeight: 600, textDecoration: "none" }}>Ver todas →</Link></div>
+      <section className="panel" aria-label="Próximas funciones" style={{ gap: 4 }}>
+          <div className="cab"><h2>Próximas funciones</h2><Link href="/admin/funciones" style={{ fontSize: 13, fontWeight: 600, textDecoration: "none" }}>Ver todas →</Link></div>
           {proximas.length === 0 ? <div className="vacio" style={{ padding: "24px 0" }}><p>No hay funciones a la venta.</p><Link className="btn sec chico" href="/admin/funciones">Crear una función</Link></div> : (
             <div className="lista-atender">
               {proximas.map((f) => {
@@ -240,31 +260,7 @@ async function InicioAdmin({ searchParams }: Props) {
               })}
             </div>
           )}
-        </section>
-
-        <section className="panel" aria-label="Mensualidades" style={{ gap: 12 }}>
-          <h2>Mensualidades de {nombrePeriodo(periodoActual()).split(" ")[0]}</h2>
-          {mensualidades.total === 0 ? <p className="tenue">Aún no se han generado mensualidades este mes.</p> : (
-            <div style={{ display: "grid", gap: 6 }}>
-              <span style={{ fontSize: 13, fontVariantNumeric: "tabular-nums" }} className="tenue"><strong style={{ fontSize: 22, color: "var(--a-texto)" }}>{mensualidades.pagadas}</strong> de {mensualidades.total} al día{mensualidades.becados ? `, de ellos ${mensualidades.becados} ${mensualidades.becados === 1 ? "becado" : "becados"}` : ""}</span>
-              <span style={{ height: 10, background: "#ece8e4", borderRadius: 5, overflow: "hidden", display: "flex" }}>
-                <span style={{ width: `${(mensualidades.pagadas / mensualidades.total) * 100}%`, background: "#1f7a4d" }} />
-                <span style={{ width: `${(mensualidades.confirmar / mensualidades.total) * 100}%`, background: "#d6ab52" }} />
-              </span>
-              <span className="tenue" style={{ fontSize: 12 }}>Verde: al día · Dorado: por confirmar · Gris: pendientes</span>
-            </div>
-          )}
-          <strong style={{ fontSize: 13, color: "var(--a-mal)" }}>En mora</strong>
-          {mora.length === 0 ? <p className="tenue" style={{ fontSize: 14 }}>Nadie está en mora.</p> : mora.map((m) => (
-            <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14 }}>
-              <Link href={`/admin/estudiantes/${m.id}`} style={{ flex: 1, color: "var(--a-texto)", textDecoration: "none" }}>{m.nombre}{m.nivel ? ` · ${m.nivel}` : ""}</Link>
-              <strong style={{ fontVariantNumeric: "tabular-nums" }}>{usd(m.debe)}</strong>
-              {m.telefono && <a href={enlaceWhatsApp(m.telefono, `Hola ${m.rep}. Le escribimos de ${escuela.nombre}: hay ${usd(m.debe)} pendiente. Puede pagarlo desde el portal del sitio. ¡Gracias!`)} target="_blank" rel="noopener" style={{ fontSize: 12, fontWeight: 600, textDecoration: "none", color: "var(--a-ok)" }}>WhatsApp</a>}
-            </div>
-          ))}
-          {mora.length > 0 && <Link href="/admin/cobranza" style={{ fontSize: 13, fontWeight: 600, textDecoration: "none" }}>Ver la cobranza →</Link>}
-        </section>
-      </div>
+      </section>
     </>
   );
 }

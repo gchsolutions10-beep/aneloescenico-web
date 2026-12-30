@@ -34,6 +34,7 @@ export const ICONOS = {
   menu: "M4 6h16M4 12h16M4 18h16",
   alerta: "M12 8v5M12 16h.01M10.3 3.9L2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z",
   check: "M5 12l5 5 9-10",
+  buscar: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5",
   puntos: "M12 5h.01M12 12h.01M12 19h.01",
 } as const;
 

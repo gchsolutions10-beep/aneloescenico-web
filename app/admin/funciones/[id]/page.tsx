@@ -77,7 +77,7 @@ async function Detalle({ params, searchParams }: Props) {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {f.aficheUrl ? <img className="mini afiche" src={f.aficheUrl} alt="" style={{ width: 56 }} /> : <span className="inicial" aria-hidden="true">{f.titulo.slice(0, 1)}</span>}
         <div style={{ display: "grid", gap: 8, flex: "1 1 260px", minWidth: 0 }}>
-          <h1 style={{ fontSize: "1.45rem" }}>{f.titulo}</h1>
+          <h1 style={{ fontSize: 18 }}>{f.titulo}</h1>
           <div className="acciones">
             <span className="tenue" style={{ fontSize: 14 }}>{f.fechaHora ? `${fechaLarga(f.fechaHora)} · ${hora(f.fechaHora)}` : "Fecha por definir"}{f.plano ? ` · ${f.plano}` : ""}</span>
             <span className={`pastilla${f.estado === "a_la_venta" ? " si" : f.estado === "finalizada" ? " azul" : ""}`}>{ESTADOS_FUNCION[f.estado]}</span>

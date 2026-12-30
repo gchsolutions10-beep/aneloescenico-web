@@ -59,7 +59,7 @@ async function Funciones({ searchParams }: Props) {
         ))}
       </nav>
 
-      <section className="panel" style={{ padding: "6px 22px" }}>
+      <section className="panel" style={{ padding: "4px 12px" }}>
         {lista.length === 0 ? (
           <div className="vacio"><p>{todas.length === 0 ? "Todavía no hay funciones." : "No hay funciones en esta lista."}</p></div>
         ) : (

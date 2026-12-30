@@ -33,7 +33,7 @@ async function Hoja({ params, searchParams }: Props) {
       <section className="panel no-imprimir">
         <div className="cab">
           <div>
-            <h1 style={{ fontSize: "1.35rem" }}>Cupones para imprimir · {f.titulo}</h1>
+            <h1 style={{ fontSize: 18 }}>Cupones para imprimir · {f.titulo}</h1>
             <p className="tenue" style={{ fontSize: 13, marginTop: 3 }}>{lista.length} {lista.length === 1 ? "tarjeta" : "tarjetas"}, ocho por hoja. Imprime en tamaño carta, recorta por las líneas y entrega cada una a su familia.</p>
           </div>
           <div className="acciones">

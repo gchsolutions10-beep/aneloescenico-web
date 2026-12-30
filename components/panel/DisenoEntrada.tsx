@@ -119,7 +119,7 @@ export default function DisenoEntradaForm({ funcionId, inicial, titulo, fecha, l
           {(d.adornos.includes("telon") || d.adornos.includes("escenario")) && (
             <label className="color" style={{ maxWidth: 320 }}>
               <input type="color" value={d.colorAdorno} onChange={(e) => cambiar({ colorAdorno: e.target.value })} />
-              <span>Color del telón y del escenario<small style={{ display: "block", fontWeight: 400, color: "var(--a-tenue)", fontSize: 12 }}>Máscaras, marquesina y estrellas usan el color de acento.</small></span>
+              <span>Color del telón y del escenario<small style={{ display: "block", fontWeight: 400, color: "var(--a-tenue)", fontSize: 13 }}>Máscaras, marquesina y estrellas usan el color de acento.</small></span>
             </label>
           )}
         </div>
@@ -137,7 +137,7 @@ export default function DisenoEntradaForm({ funcionId, inicial, titulo, fecha, l
             {COLORES.map(([k, n, t]) => (
               <label key={k} className="color">
                 <input type="color" value={String(d[k])} onChange={(e) => cambiar({ [k]: e.target.value })} />
-                <span>{n}<small style={{ display: "block", fontWeight: 400, color: "var(--a-tenue)", fontSize: 12 }}>{t}</small></span>
+                <span>{n}<small style={{ display: "block", fontWeight: 400, color: "var(--a-tenue)", fontSize: 13 }}>{t}</small></span>
               </label>
             ))}
           </div>

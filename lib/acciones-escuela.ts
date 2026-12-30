@@ -32,6 +32,14 @@ const correoValido = (c: string) => /^\S+@\S+\.\S+$/.test(c);
 const leerBeca = (f: FormData): e.BecaEntrada | null => (f.get("becaActiva") ? {
   pct: txt(f, "becaPct"), desde: txt(f, "becaDesde"), duracion: txt(f, "becaDuracion"), hasta: txt(f, "becaHastaMes"), cubre: txt(f, "becaCubre"), nota: txt(f, "becaNota"),
 } : null);
+/**
+ * La pantalla del panel a la que hay que regresar (lista, pestaña, filtro y ficha abierta).
+ * Solo se aceptan direcciones de estas tres pantallas; si no, la de siempre.
+ */
+const volver = (f: FormData, porDefecto: string) => {
+  const v = txt(f, "volver");
+  return /^\/admin\/(inscripciones|estudiantes|cobranza)\?[\w=&%+.*-]*$/.test(v) ? v : porDefecto;
+};
 const diaDeCobro = async () => (await getConfig()).cobros.diaVencimiento;
 
 // ---------- Inscripciones ----------
@@ -111,8 +119,8 @@ export async function accionRenovar(f: FormData) {
   await exigirAdmin();
   const id = entero(f, "id");
   const ficha = txt(f, "desde") === "ficha";
-  const ruta = ficha ? `/admin/estudiantes/${id}` : "/admin/inscripciones?tab=renovar";
-  let destino = `${ruta}${ficha ? "?" : "&"}ok=${Date.now()}`;
+  const ruta = ficha ? `/admin/estudiantes/${id}` : volver(f, "/admin/inscripciones?tab=renovar");
+  let destino = `${ruta}${ruta.includes("?") ? "&" : "?"}ok=${Date.now()}`;
   try {
     const n = await e.renovarEstudiante(id, entero(f, "nivelId"), await diaDeCobro(), txt(f, "primera"), leerBeca(f), Boolean(f.get("becaAplicar")));
     if (n) destino += `&becaCambios=${n}`;
@@ -279,7 +287,7 @@ export async function cobrarEnEscuela(_: Estado, f: FormData): Promise<Estado> {
     const tasa = await getTasa();
     recibo = await e.cobrarPago({ usuarioId: s.id, estudianteId: id, metodo: txt(f, "metodo"), referencia: txt(f, "referencia"), tasa: tasa?.valor ?? null, diaVencimiento: (await getConfig()).cobros.diaVencimiento, reparto: leerReparto(f) });
   } catch (x) { return { error: mensaje(x) }; }
-  redirect(`/admin/estudiantes/${id}?tab=cuenta&recibo=${recibo}&ok=${Date.now()}`);
+  redirect(`${volver(f, `/admin/estudiantes/${id}?tab=cuenta`)}&recibo=${recibo}&ok=${Date.now()}`);
 }
 
 export async function accionPerdonar(f: FormData) {

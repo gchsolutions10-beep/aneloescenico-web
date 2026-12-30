@@ -181,7 +181,7 @@ async function Pagos({ searchParams }: Props) {
               {cerradas.map((fila) => { const { o, titulo } = fila; return (
                 <tr key={o.id}>
                   <td className="tc-fec" data-etq="Fecha" style={{ whiteSpace: "nowrap" }}>{fechaCorta(o.creadoEl)}</td>
-                  <td className="tc-nom"><Link href={`/orden/${o.codigo}`} target="_blank">{o.compradorNombre || "—"}</Link>{o.canal === "taquilla" && <> <span className="pastilla">Taquilla</span></>}{o.canal === "cupon" && <> <span className="pastilla oro">Cupón</span></>}{o.telefono && <><br /><span className="tenue" style={{ fontSize: 12.5 }}>{o.telefono}</span></>}</td>
+                  <td className="tc-nom"><Link href={`/orden/${o.codigo}`} target="_blank">{o.compradorNombre || "—"}</Link>{o.canal === "taquilla" && <> <span className="pastilla">Taquilla</span></>}{o.canal === "cupon" && <> <span className="pastilla oro">Cupón</span></>}{o.telefono && <><br /><span className="tenue" style={{ fontSize: 13 }}>{o.telefono}</span></>}</td>
                   <td className="tc-fun">{titulo}</td>
                   <td className="tc-but" data-etq="Butacas">{o.detalle.map((d) => d.numero).join(", ")}{anuladasDe.get(o.id) ? <><br /><span className="pastilla mal">{anuladasDe.get(o.id)} anulada{anuladasDe.get(o.id) === 1 ? "" : "s"}</span></> : null}</td>
                   <td className="tc-pag" data-etq="Pago">{pagosDe(o.id).map((p) => METODOS[p.metodo]).join(" + ")}</td>

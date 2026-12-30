@@ -10,6 +10,8 @@ type Props = {
   cargos: CargoReparto[];
   adelantos: Adelanto[];
   tasa: number | null;
+  /** Pantalla a la que se regresa después de cobrar (si no, la ficha completa). */
+  volver?: string;
 } & ({ modo: "cobrar"; estudianteId: number } | { modo: "confirmar"; reporteId: number; reportado: number });
 
 const dolares = (c: number) => usd(c / 100);
@@ -68,6 +70,7 @@ export default function Reparto(p: Props) {
     <form action={accion} className="reparto">
       <input type="hidden" name={p.modo === "cobrar" ? "estudianteId" : "id"} value={p.modo === "cobrar" ? p.estudianteId : p.reporteId} />
       <input type="hidden" name="reparto" value={enviar} />
+      {p.volver && <input type="hidden" name="volver" value={p.volver} />}
       {estado?.error && <p className="nota mal" role="alert">{estado.error}</p>}
 
       <div className="campo recibido">

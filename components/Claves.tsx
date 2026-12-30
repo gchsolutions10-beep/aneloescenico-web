@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useActionState } from "react";
+import { crearMiClave } from "@/lib/acciones-escuela";
 import { cambiarMiClave, cambiarMiUsuario, pedirEnlaceClave, restablecerConEnlace } from "@/lib/acciones-clave";
 
 export function FormularioOlvide() {
@@ -60,6 +61,21 @@ export function FormularioMiUsuario({ actual }: { actual: string }) {
       <div className="campo"><label htmlFor="mu-usuario">Usuario nuevo</label><input id="mu-usuario" name="usuario" required autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="username" defaultValue={estado?.valores?.usuario} /><small>Letras, números, punto o guion, sin espacios. También puede ser un correo.</small></div>
       <div className="campo"><label htmlFor="mu-clave">Tu clave actual, para confirmar</label><input id="mu-clave" name="clave" type="password" required autoComplete="current-password" /></div>
       <button className="btn" disabled={enviando}>{enviando ? "Guardando…" : "Cambiar usuario"}</button>
+    </form>
+  );
+}
+
+/** Primera clave del representante. El código del enlace va después de # y solo se lee al enviar. */
+export function FormularioCrearClave() {
+  const [estado, accion, enviando] = useActionState(crearMiClave, null);
+  return (
+    <form action={(datos) => { datos.set("t", window.location.hash.slice(1)); accion(datos); }} className="panel">
+      <h1 style={{ textAlign: "center" }}>Crea tu clave</h1>
+      <p className="tenue" style={{ textAlign: "center" }}>Con ella entras al portal de representantes: ves lo que hay que pagar y descargas tus recibos. Tu usuario es tu correo.</p>
+      {estado?.error && <p className="nota mal" role="alert">{estado.error} <Link href="/ingresar">Ingresar</Link></p>}
+      <div className="campo"><label htmlFor="c-nueva">Clave (mínimo 8 caracteres)</label><input id="c-nueva" name="nueva" type="password" required minLength={8} autoComplete="new-password" /></div>
+      <div className="campo"><label htmlFor="c-rep">Repítela</label><input id="c-rep" name="repetir" type="password" required minLength={8} autoComplete="new-password" /></div>
+      <button className="btn" disabled={enviando}>{enviando ? "Entrando…" : "Guardar y entrar"}</button>
     </form>
   );
 }

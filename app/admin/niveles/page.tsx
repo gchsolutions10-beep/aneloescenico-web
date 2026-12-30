@@ -24,6 +24,10 @@ function Formulario({ n, orden }: { n?: Nivel; orden: number }) {
         <div className="campo"><label htmlFor={`${p}-edades`}>Edades</label><input id={`${p}-edades`} name="edades" defaultValue={n?.edades} placeholder="De 6 a 9 años" /></div>
         <div className="campo"><label htmlFor={`${p}-horario`}>Horario</label><input id={`${p}-horario`} name="horario" defaultValue={n?.horario} placeholder="Sábados, 9:00 a 11:00 am" /></div>
       </div>
+      <div className="fila">
+        <div className="campo"><label htmlFor={`${p}-min`}>Edad mínima (años)</label><input id={`${p}-min`} name="edadMin" type="number" min={1} max={99} defaultValue={n?.edadMin ?? ""} /></div>
+        <div className="campo"><label htmlFor={`${p}-max`}>Edad máxima (años)</label><input id={`${p}-max`} name="edadMax" type="number" min={1} max={99} defaultValue={n?.edadMax ?? ""} /><small>Sirven para sugerir el grupo en cada solicitud de inscripción. Opcionales.</small></div>
+      </div>
       <div className="campo"><label htmlFor={`${p}-desc`}>Descripción</label><textarea id={`${p}-desc`} name="descripcion" defaultValue={n?.descripcion} /></div>
       <div className="fila">
         <div className="campo"><label htmlFor={`${p}-ins`}>Inscripción (USD)</label><input id={`${p}-ins`} name="montoInscripcion" inputMode="decimal" defaultValue={n?.montoInscripcion ?? ""} /></div>
@@ -51,10 +55,11 @@ async function Niveles({ searchParams }: { searchParams: Promise<Record<string, 
       <Encabezado titulo="Niveles" descripcion="Los grupos de la escuela, con sus horarios y montos. Cada uno tiene su página en Clases Actuación.">
         <Cajon key={q.ok ?? "nuevo"} titulo="Agregar nivel" boton="Agregar nivel"><Formulario orden={niveles.length + 1} /></Cajon>
       </Encabezado>
-      <Resultado searchParams={searchParams} errores={{ faltan: "Falta el nombre del nivel." }} />
+      <Resultado searchParams={searchParams} errores={{ faltan: "Falta el nombre del nivel.", rango: "La edad mínima no puede ser mayor que la máxima." }} />
       <Ayuda>
         <ul>
           <li>Si dejas un monto vacío, no se muestra en el sitio.</li>
+          <li>Con la <b>edad mínima y máxima</b>, cada solicitud de inscripción muestra el grupo sugerido. Tú siempre puedes cambiarlo.</li>
           <li>Los montos se usan para generar las mensualidades de cada mes. Cambiar un monto afecta a las mensualidades que se generen desde ahora.</li>
         </ul>
       </Ayuda>
@@ -65,7 +70,7 @@ async function Niveles({ searchParams }: { searchParams: Promise<Record<string, 
             <tbody>
               {niveles.map((n) => (
                 <tr key={n.id}>
-                  <td><b>{n.nombre}</b>{n.edades && <><br /><span className="tenue" style={{ fontSize: 13 }}>{n.edades}</span></>}</td>
+                  <td><b>{n.nombre}</b>{n.edades && <><br /><span className="tenue" style={{ fontSize: 13 }}>{n.edades}</span></>}{(n.edadMin != null || n.edadMax != null) && <><br /><span className="tenue" style={{ fontSize: 13 }}>Sugerir de {n.edadMin ?? "—"} a {n.edadMax ?? "—"} años</span></>}</td>
                   <td>{n.horario || <span className="tenue">—</span>}</td>
                   <td style={{ fontVariantNumeric: "tabular-nums" }}>{monto(n.montoInscripcion) ?? <span className="tenue">—</span>}</td>
                   <td style={{ fontVariantNumeric: "tabular-nums" }}>{monto(n.montoMensualidad) ?? <span className="tenue">—</span>}</td>

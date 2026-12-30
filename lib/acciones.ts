@@ -229,8 +229,13 @@ export async function guardarNivel(f: FormData) {
   const id = entero(f, "id");
   const nombre = txt(f, "nombre");
   if (!nombre) redirect("/admin/niveles?error=faltan");
+  const edad = (k: string) => (/^\d{1,2}$/.test(txt(f, k)) ? Number(txt(f, k)) : null);
+  const edadMin = edad("edadMin"), edadMax = edad("edadMax");
+  if (edadMin != null && edadMax != null && edadMin > edadMax) redirect("/admin/niveles?error=rango");
   const datos = {
     nombre,
+    edadMin,
+    edadMax,
     edades: txt(f, "edades"),
     descripcion: txt(f, "descripcion"),
     horario: txt(f, "horario"),

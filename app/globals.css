@@ -351,3 +351,16 @@ body:has(.cargos) .whatsapp { display: none; }
 .ruleta-boton { font-size: 1.1rem; padding: 14px 28px; }
 .ruleta-estado { text-align: center; font-weight: 700; color: var(--acento); margin: 0; }
 @media (prefers-reduced-motion: reduce) { .ruleta-rueda { transition-duration: 1s; } }
+
+/* ---------- Inscripciones ---------- */
+.banda-inscripciones { background: linear-gradient(90deg, color-mix(in srgb, var(--telon) 80%, var(--fondo)), color-mix(in srgb, var(--telon) 35%, var(--fondo))); border-bottom: 2px solid var(--acento); }
+.banda-inscripciones .contenedor { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding-block: 14px; }
+.banda-inscripciones p { margin: 0; font-family: var(--f-titulo, inherit); font-size: clamp(1.25rem, 4.5vw, 1.8rem); font-weight: 600; line-height: 1.2; }
+.banda-inscripciones em { color: var(--acento); }
+@media (max-width: 560px) { .banda-inscripciones .contenedor { flex-direction: column; align-items: stretch; text-align: center; } }
+.nivel.fijo:hover { border-color: var(--linea); transform: none; }
+.grupo-campos { border: 1px solid var(--linea); border-radius: var(--radio); padding: 16px; margin: 0; display: grid; gap: 16px; min-width: 0; }
+.grupo-campos legend { font-weight: 700; padding: 0 8px; color: var(--acento); }
+.grupo-campos textarea { min-height: 80px !important; }
+.autorizo { display: flex; gap: 10px; align-items: flex-start; }
+.autorizo input { width: 20px; height: 20px; margin-top: 3px; flex: none; accent-color: var(--acento); }

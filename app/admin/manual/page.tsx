@@ -101,9 +101,12 @@ export default function Manual() {
       <section className="panel">
         <h2>Inscripciones y estudiantes</h2>
         <ol>
-          <li>El representante crea su cuenta en el sitio y envía la solicitud. Llega a Inscripciones.</li>
-          <li>Al aprobarla, el estudiante queda activo y se generan su inscripción y la mensualidad del mes.</li>
-          <li>Si se inscribe en la escuela, usa Inscribir en persona y luego dale acceso al portal desde su ficha.</li>
+          <li>En Inscripciones escribe el nombre del período y el mes en que empiezan las clases, y pulsa Abrir inscripciones. Comparte el mensaje de campaña con el enlace /inscripciones.</li>
+          <li>El representante llena un solo formulario (con todos sus hijos), sin crear clave. Las solicitudes llegan a Inscripciones.</li>
+          <li>Revisa la edad y el grupo sugerido, confirma o cambia el grupo y pulsa Aprobar. Se genera la inscripción; la primera mensualidad es la del mes de inicio de clases.</li>
+          <li>Pulsa Avisar por WhatsApp: el mensaje lleva un enlace para que cree su clave y entre a pagar. Si venció o se perdió, genera otro desde su ficha.</li>
+          <li>Para los alumnos de antes, usa la pestaña Renovaciones.</li>
+          <li>Si se inscribe en la escuela, usa Inscribir en persona. Con su correo se crea la cuenta; avísale desde su ficha.</li>
           <li>En la ficha cambias nivel, beca y estado, agregas cargos (vestuario, talleres) y cobras en persona.</li>
         </ol>
       </section>

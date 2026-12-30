@@ -44,6 +44,9 @@ export const niveles = pgTable("niveles", {
   edades: text("edades").notNull().default(""),
   descripcion: text("descripcion").notNull().default(""),
   horario: text("horario").notNull().default(""),
+  /** Rango de edades en años: sirve para sugerir el grupo al revisar una solicitud. */
+  edadMin: integer("edad_min"),
+  edadMax: integer("edad_max"),
   montoInscripcion: numeric("monto_inscripcion", { precision: 10, scale: 2 }),
   montoMensualidad: numeric("monto_mensualidad", { precision: 10, scale: 2 }),
   imagenUrl: text("imagen_url"),
@@ -270,6 +273,8 @@ export const estudiantes = pgTable("estudiantes", {
   // solicitud | activo | retirado | egresado | rechazado
   estado: text("estado").notNull().default("solicitud"),
   fechaIngreso: date("fecha_ingreso"),
+  /** Último período en que se inscribió o renovó ("2027"). Vacío = antes de los períodos. */
+  periodoInscripcion: text("periodo_inscripcion").notNull().default(""),
   /** Descuento sobre la mensualidad, de 0 a 100 (beca, hermanos). */
   becaPct: integer("beca_pct").notNull().default(0),
   repNombre: text("rep_nombre").notNull().default(""),

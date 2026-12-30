@@ -7,10 +7,11 @@ import { Resultado } from "@/components/Ayuda";
 import Cajon from "@/components/panel/Cajon";
 import { BotonBorrar } from "@/components/panel/Confirmar";
 import MenuFila from "@/components/panel/MenuFila";
+import AvisarWhatsApp from "@/components/panel/AvisarWhatsApp";
 import { db, schema } from "@/db";
 import { restablecerClaveRepresentante } from "@/lib/acciones-clave";
-import { accionAnularCargo, accionEliminarEstudiante, agregarCargo, cobrarEnEscuela, darAccesoPortal, guardarEstudiante, quitarAccesoPortal } from "@/lib/acciones-escuela";
-import { estadoCargo, ESTADOS_ESTUDIANTE, hoy, NOMBRE_ESTADO_CARGO, resumenBorrado } from "@/lib/escuela";
+import { accionAnularCargo, accionEliminarEstudiante, accionRenovar, agregarCargo, cobrarEnEscuela, darAccesoPortal, guardarEstudiante, quitarAccesoPortal } from "@/lib/acciones-escuela";
+import { estadoCargo, ESTADOS_ESTUDIANTE, hoy, leerInscripciones, NOMBRE_ESTADO_CARGO, resumenBorrado, SIN_CLAVE } from "@/lib/escuela";
 import { exigirAdmin } from "@/lib/sesion";
 import { getTasa } from "@/lib/tasa";
 import { bs, enlaceWhatsApp, fechaCorta, fechaLarga, usd } from "@/lib/util";
@@ -35,7 +36,7 @@ function FormEstudiante({ e, niveles }: { e?: Estudiante; niveles: Nivel[] }) {
       <div className="fila">
         <div className="campo"><label htmlFor="es-nac">Fecha de nacimiento</label><input id="es-nac" name="fechaNacimiento" type="date" defaultValue={e?.fechaNacimiento ?? ""} /></div>
         <div className="campo"><label htmlFor="es-niv">Nivel</label>
-          <select id="es-niv" name="nivelId" defaultValue={e?.nivelId ?? ""} required><option value="" disabled>Elige</option>{niveles.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}</select>
+          <select id="es-niv" name="nivelId" defaultValue={e?.nivelId ?? ""} required={e?.estado !== "solicitud"}><option value="" disabled={e?.estado !== "solicitud"}>Elige</option>{niveles.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}</select>
         </div>
       </div>
       <div className="fila">
@@ -72,7 +73,7 @@ async function Ficha({ params, searchParams }: Props) {
   if (id === "nuevo") {
     return (
       <>
-        <div className="encabezado"><div><h1>Inscribir estudiante</h1><p>Al inscribirlo queda activo y se generan su inscripción y la mensualidad del mes.</p></div><Link className="btn sec" href="/admin/estudiantes">← Volver</Link></div>
+        <div className="encabezado"><div><h1>Inscribir estudiante</h1><p>Al inscribirlo queda activo y se genera su inscripción. La mensualidad empieza en el mes de inicio de clases.</p></div><Link className="btn sec" href="/admin/estudiantes">← Volver</Link></div>
         <Resultado searchParams={searchParams} />
         <section className="panel" style={{ maxWidth: 760 }}><FormEstudiante niveles={lista} /></section>
       </>
@@ -81,11 +82,14 @@ async function Ficha({ params, searchParams }: Props) {
 
   const [e] = await db().select().from(estudiantes).where(eq(estudiantes.id, Number(id) || 0));
   if (!e) notFound();
-  const [susCargos, [cuenta], tasa] = await Promise.all([
+  const [susCargos, [cuenta], tasa, ins] = await Promise.all([
     db().select().from(cargos).where(eq(cargos.estudianteId, e.id)).orderBy(desc(cargos.venceEl), desc(cargos.id)),
     e.representanteId ? db().select().from(usuarios).where(eq(usuarios.id, e.representanteId)) : [],
     getTasa().catch(() => null),
+    leerInscripciones(),
   ]);
+  const sinClave = cuenta?.claveHash === SIN_CLAVE;
+  const renovado = Boolean(ins.periodo) && (e.periodoInscripcion === ins.periodo || susCargos.some((c) => c.tipo === "inscripcion" && c.periodo === ins.periodo && c.estado !== "anulado"));
   const nivel = lista.find((n) => n.id === e.nivelId);
   const pendientes = susCargos.filter((c) => c.estado === "pendiente");
   const vencido = pendientes.filter((c) => c.venceEl < hoy()).reduce((s, c) => s + Number(c.montoUsd), 0);
@@ -149,11 +153,24 @@ async function Ficha({ params, searchParams }: Props) {
               </dl>
             </section>
             <div style={{ display: "grid", gap: 16 }}>
+              {ins.periodo && (e.estado === "activo" || e.estado === "retirado") && (
+                <section className="panel" style={{ gap: 10 }}>
+                  <h2>Inscripción {ins.periodo}</h2>
+                  {renovado && e.estado === "activo" ? <span style={{ color: "var(--a-ok)", fontWeight: 600 }}>● Ya está inscrito</span> : (
+                    <form action={accionRenovar} className="acciones">
+                      <input type="hidden" name="id" value={e.id} /><input type="hidden" name="desde" value="ficha" />
+                      <select name="nivelId" required defaultValue={e.nivelId ?? ""} aria-label="Grupo" style={{ width: "auto", flex: "1 1 140px" }}><option value="" disabled>Elige el grupo</option>{lista.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}</select>
+                      <button className="btn">Renovar</button>
+                    </form>
+                  )}
+                </section>
+              )}
               <section className="panel" style={{ gap: 8 }}>
                 <h2>Representante</h2>
                 <strong>{e.repNombre || "—"}</strong>
                 <span className="tenue">{[e.repCedula && `C.I. ${e.repCedula}`, e.repTelefono, e.repCorreo].filter(Boolean).join(" · ") || "Sin datos de contacto"}</span>
-                <span style={{ fontSize: 13, fontWeight: 600, color: cuenta ? "var(--a-ok)" : "var(--a-tenue)" }}>{cuenta ? "● Tiene acceso al portal" : "○ Sin acceso al portal"}</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: cuenta ? "var(--a-ok)" : "var(--a-tenue)" }}>{cuenta ? (sinClave ? "● Cuenta creada, falta que ponga su clave" : "● Tiene acceso al portal") : "○ Sin acceso al portal"}</span>
+                {e.estado === "activo" && <AvisarWhatsApp key={e.id} id={e.id} chico />}
               </section>
               <section className="panel" style={{ gap: 8 }}>
                 <h2>Cuenta</h2>
@@ -238,6 +255,8 @@ async function Ficha({ params, searchParams }: Props) {
           {cuenta ? (
             <>
               <p>Vinculado a la cuenta de <strong>{cuenta.nombre}</strong> ({cuenta.correo}).</p>
+              {sinClave && <p className="nota aviso">Todavía no ha creado su clave. Con <b>Avisar por WhatsApp</b> le envías un enlace nuevo (vale 7 días y sirve una sola vez).</p>}
+              {e.estado === "activo" && <AvisarWhatsApp id={e.id} />}
               <div className="acciones">
                 <Cajon key={q.ok ?? "clave"} titulo="Cambiar la clave del representante" boton="Cambiarle la clave" botonClase="btn sec">
                   <form action={restablecerClaveRepresentante} className="formulario-cajon">

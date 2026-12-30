@@ -4,12 +4,20 @@ import { Afiche, TarjetaEntrada } from "@/components/Piezas";
 import { getCarrusel, getConfig, getCupos, getFunciones, getNiveles, getNovedades } from "@/lib/datos";
 
 export default async function Inicio() {
-  const [{ tema, escuela }, slides, novedades, { proximas }, niveles, cupos] = await Promise.all([
+  const [{ tema, escuela, inscripciones }, slides, novedades, { proximas }, niveles, cupos] = await Promise.all([
     getConfig(), getCarrusel(), getNovedades(), getFunciones(), getNiveles(), getCupos(),
   ]);
 
   return (
     <>
+      {inscripciones.abierto && (
+        <aside className="banda-inscripciones" aria-label="Inscripciones">
+          <div className="contenedor">
+            <p>Inscripciones abiertas <em>{inscripciones.periodo}</em></p>
+            <Link className="boton" href="/inscripciones">Inscríbete aquí</Link>
+          </div>
+        </aside>
+      )}
       {slides.length > 0 ? (
         <Carrusel slides={slides} conTelon={tema.mostrarTelon} />
       ) : (

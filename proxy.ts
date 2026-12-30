@@ -4,7 +4,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 export function proxy(req: NextRequest) {
   if (req.nextUrl.pathname.startsWith("/portal/registro")) return NextResponse.next();
-  if (!req.cookies.has("anelo_sesion")) return NextResponse.redirect(new URL("/ingresar", req.url));
+  // Quien quiere inscribir y no tiene cuenta va al formulario público.
+  if (!req.cookies.has("anelo_sesion")) return NextResponse.redirect(new URL(req.nextUrl.pathname === "/portal/inscribir" ? "/inscripciones" : "/ingresar", req.url));
   return NextResponse.next();
 }
 

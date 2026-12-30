@@ -40,8 +40,8 @@ async function Nivel({ params }: Props) {
               {inscripcion && <div><dt>Inscripción</dt><dd>{inscripcion}</dd></div>}
               {mensualidad && <div><dt>Mensualidad</dt><dd>{mensualidad}</dd></div>}
             </dl>
-            <Link className="boton" href={`/portal/registro?nivel=${n.id}`}>Inscribir en línea</Link>
-            <p className="tenue" style={{ margin: 0, fontSize: ".85rem" }}>Crea tu cuenta de representante y envía la solicitud. ¿Ya tienes cuenta? Entra por Ingresar. ¿Dudas? Escríbenos desde Contáctanos.</p>
+            <Link className="boton" href="/inscripciones">Inscribir en línea</Link>
+            <p className="tenue" style={{ margin: 0, fontSize: ".85rem" }}>Envía la solicitud sin crear cuenta: la escuela te escribe por WhatsApp. ¿Dudas? Escríbenos desde Contáctanos.</p>
           </aside>
         </div>
       </section>

@@ -89,3 +89,61 @@ export function mensajeCupon(d: { para: string; titulo: string; cuando: string; 
 export function mensajeRuleta(d: { titulo: string; cuando: string; enlace: string; ejemplo: string }): string {
   return `Hola, familias. Les invitamos a *${d.titulo}* (${d.cuando}). Las entradas son gratis y las butacas se sortean con una *ruleta*.\n\n1. Entren aquí: ${d.enlace}\n2. Escriban el nombre del estudiante *pegado*, así: *${d.ejemplo}*\n3. Escriban su nombre y giren la ruleta: les tocará un grupo de butacas juntas al azar, y recibirán sus entradas con código QR.\n\nSi no encuentran su cupón, escríbannos y les enviamos su código.\nA-Nelo Escénico`;
 }
+
+// ---------- Inscripciones ----------
+
+/** Interruptor de inscripciones que maneja la escuela desde el panel. */
+export type Inscripciones = { abierto: boolean; periodo: string; mesInicio: string };
+export const INSCRIPCIONES_INICIAL: Inscripciones = { abierto: false, periodo: "", mesInicio: "" };
+
+export const MAX_HERMANOS = 6;
+
+const MESES_ANIO = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+/** "2027-01" → "enero 2027" */
+export const nombreMes = (m: string) => `${MESES_ANIO[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+
+/** Años cumplidos en la fecha de referencia (ambas AAAA-MM-DD). */
+export function edadEn(nacimiento: string, referencia: string): number {
+  return Number(referencia.slice(0, 4)) - Number(nacimiento.slice(0, 4)) - (referencia.slice(5) < nacimiento.slice(5) ? 1 : 0);
+}
+
+type ConEdades = { id: number; nombre: string; activo: boolean; edadMin: number | null; edadMax: number | null };
+
+/** El primer grupo visible cuyo rango de edades incluye esa edad. Sin rangos configurados no hay sugerencia. */
+export function sugerirNivel<T extends ConEdades>(niveles: T[], edad: number | null): T | null {
+  if (edad == null) return null;
+  return niveles.find((n) => n.activo && (n.edadMin != null || n.edadMax != null) && (n.edadMin == null || edad >= n.edadMin) && (n.edadMax == null || edad <= n.edadMax)) ?? null;
+}
+
+/** Mensaje de campaña para compartir en WhatsApp y redes. */
+export function mensajeCampana(d: { periodo: string; mesInicio: string; ciudad: string; enlace: string }): string {
+  return `🎭 *¡Inscripciones abiertas ${d.periodo}!*\n\nA-Nelo | Escuela de Teatro${d.ciudad ? ` (${d.ciudad})` : ""} abre sus inscripciones para niños y jóvenes.${d.mesInicio ? ` Las clases empiezan en ${nombreMes(d.mesInicio)}.` : ""}\n\nInscribe a tus hijos en línea, en pocos minutos:\n${d.enlace}\n\nDespués te escribimos por WhatsApp para confirmar el grupo y el horario.\n¡Te esperamos en escena!`;
+}
+
+/** Invitación a renovar para quien ya es alumno. */
+export function mensajeRenovar(d: { representante: string; alumno: string; periodo: string }): string {
+  const saludo = d.representante ? `Hola ${d.representante.split(" ")[0]}, ` : "Hola, ";
+  return `${saludo}ya estamos en las inscripciones ${d.periodo} de A-Nelo Escénico. ¿Contamos con *${d.alumno}* este período? Respóndenos por aquí para renovar su inscripción.\n\n¡Gracias!`;
+}
+
+/** Aviso al representante cuando la inscripción (o renovación) queda lista. */
+export function mensajeInscrito(d: {
+  representante: string; alumno: string; periodo: string; grupo: string; horario: string; monto: string | null; pagada: boolean;
+  mesInicio: string; correo: string; enlaceClave: string | null; dias: number; ingresar: string | null;
+}): string {
+  const datos = [
+    d.grupo && `Grupo: *${d.grupo}*`,
+    d.horario && `Horario: ${d.horario}`,
+    d.mesInicio && `Las clases empiezan en ${nombreMes(d.mesInicio)}`,
+    d.monto && `Inscripción: *${d.monto}*${d.pagada ? " (ya pagada)" : ""}`,
+  ].filter(Boolean) as string[];
+  const lineas = [
+    `${d.representante ? `Hola ${d.representante.split(" ")[0]}` : "Hola"}, ¡*${d.alumno}* ya tiene su cupo en A-Nelo Escénico${d.periodo ? ` para el período ${d.periodo}` : ""}!`,
+    "",
+    ...datos,
+  ];
+  if (d.enlaceClave) lineas.push("", `Para pagar y ver su cuenta, crea tu clave aquí (vale ${d.dias} días y sirve una sola vez):`, d.enlaceClave, "", `Tu usuario es tu correo: ${d.correo}`);
+  else if (d.ingresar) lineas.push("", `Para pagar y ver su cuenta, entra al portal con tu correo (${d.correo}) y tu clave:`, d.ingresar);
+  else lineas.push("", "Para pagar, pasa por la escuela o respóndenos por aquí.");
+  return `${lineas.join("\n")}\n\nA-Nelo Escénico`;
+}

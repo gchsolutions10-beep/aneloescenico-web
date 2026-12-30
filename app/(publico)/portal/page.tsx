@@ -20,7 +20,7 @@ const CLASE: Record<string, string> = { pagado: "ok", en_mora: "alerta", por_con
 
 async function Portal({ searchParams }: Props) {
   const s = await exigirRepresentante();
-  const [{ cobros }, q] = await Promise.all([getConfig(), searchParams]);
+  const [{ cobros, inscripciones }, q] = await Promise.all([getConfig(), searchParams]);
   // Al entrar se asegura que la mensualidad del mes ya exista.
   await generarMensualidades(periodoActual(), cobros.diaVencimiento);
   const { estudiantes, cargos, niveles, reportesPago } = schema;
@@ -45,12 +45,12 @@ async function Portal({ searchParams }: Props) {
       {q.reportado && <p className="aviso" role="status">Recibimos tu reporte de pago. Lo verificaremos y aquí aparecerá tu recibo.</p>}
 
       <div className="caja">
-        <div className="cabecera-seccion" style={{ marginBottom: 0 }}><h2>Mis estudiantes</h2><Link href="/portal/inscribir">Inscribir a otro estudiante →</Link></div>
-        {mios.length === 0 ? <p className="tenue" style={{ margin: 0 }}>Aún no has inscrito a nadie. <Link href="/portal/inscribir">Inscribe a tu primer estudiante</Link>.</p> : (
+        <div className="cabecera-seccion" style={{ marginBottom: 0 }}><h2>Mis estudiantes</h2>{inscripciones.abierto && <Link href="/portal/inscribir">Inscribir a otro estudiante →</Link>}</div>
+        {mios.length === 0 ? <p className="tenue" style={{ margin: 0 }}>Aún no tienes estudiantes. {inscripciones.abierto ? <Link href="/portal/inscribir">Inscribe a tu primer estudiante</Link> : "Las inscripciones están cerradas en este momento"}.</p> : (
           <div className="desliza"><table className="tabla-simple"><tbody>
             {mios.map(({ e, nivel }) => (
               <tr key={e.id}>
-                <td><b>{e.nombres} {e.apellidos}</b><br /><span className="tenue">{nivel ? `Nivel ${nivel}` : "Sin nivel"}{e.becaPct > 0 ? ` · Beca ${e.becaPct}%` : ""}</span></td>
+                <td><b>{e.nombres} {e.apellidos}</b><br /><span className="tenue">{nivel ? `Nivel ${nivel}` : "Grupo por confirmar"}{e.becaPct > 0 ? ` · Beca ${e.becaPct}%` : ""}</span></td>
                 <td><span className={`etiqueta ${CLASE[e.estado] ?? ""}`}>{e.estado === "solicitud" ? "Solicitud en revisión" : ESTADOS_ESTUDIANTE[e.estado]}</span></td>
               </tr>
             ))}

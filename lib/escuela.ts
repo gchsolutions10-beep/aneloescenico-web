@@ -1,8 +1,11 @@
 // Reglas de la escuela: inscripciones, mensualidades, pagos y recibos.
 // Igual que en la taquilla, cada cambio de estado ocurre dentro de una transacción.
 import "server-only";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import bcrypt from "bcryptjs";
+import { and, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { edadEn, INSCRIPCIONES_INICIAL, MAX_HERMANOS, mensajeInscrito, monto, type Inscripciones } from "./util";
 
 const { estudiantes, cargos, reportesPago, niveles } = schema;
 type Tx = Parameters<Parameters<ReturnType<typeof db>["transaction"]>[0]>[0];
@@ -43,7 +46,7 @@ export function venceMensualidad(periodo: string, dia: number): string {
  * Crea la mensualidad del período para cada estudiante activo que aún no la tenga.
  * Se puede llamar las veces que sea: nunca duplica (restricción única por estudiante y período).
  */
-export async function generarMensualidades(periodo: string, diaVencimiento: number, tx: Tx | ReturnType<typeof db> = db()): Promise<number> {
+export async function generarMensualidades(periodo: string, diaVencimiento: number, tx: Tx | ReturnType<typeof db> = db(), soloEstudiante?: number): Promise<number> {
   const r = await tx.execute(sql`
     INSERT INTO cargos (estudiante_id, tipo, concepto, periodo, monto_usd, vence_el)
     SELECT e.id, 'mensualidad', ${`Mensualidad ${nombrePeriodo(periodo)} · `} || n.nombre, ${periodo},
@@ -51,22 +54,225 @@ export async function generarMensualidades(periodo: string, diaVencimiento: numb
     FROM estudiantes e JOIN niveles n ON n.id = e.nivel_id
     WHERE e.estado = 'activo' AND n.monto_mensualidad > 0 AND e.beca_pct < 100
       AND (e.fecha_ingreso IS NULL OR to_char(e.fecha_ingreso, 'YYYY-MM') <= ${periodo})
+      ${soloEstudiante ? sql`AND e.id = ${soloEstudiante}` : sql``}
     ON CONFLICT (estudiante_id, tipo, periodo) DO NOTHING`);
   return r.rowCount ?? 0;
 }
 
-/** Admite una solicitud: el estudiante queda activo y se generan su inscripción y su primera mensualidad. */
-export async function aprobarInscripcion(estudianteId: number, diaVencimiento: number) {
+// ---------- Inscripciones ----------
+
+/** Lee el interruptor directo de la base (sin caché): es lo que decide si se acepta un envío. */
+export async function leerInscripciones(tx: Tx | ReturnType<typeof db> = db()): Promise<Inscripciones> {
+  const [fila] = await tx.select().from(schema.configuracion).where(eq(schema.configuracion.clave, "inscripciones"));
+  return { ...INSCRIPCIONES_INICIAL, ...((fila?.valor as Partial<Inscripciones>) ?? {}) };
+}
+
+export async function guardarInscripciones(d: Inscripciones): Promise<void> {
+  const valor = { abierto: d.abierto, periodo: d.periodo.trim(), mesInicio: d.mesInicio.trim() };
+  if (valor.periodo && !/^[\p{L}\p{N} ./-]{2,20}$/u.test(valor.periodo)) throw new ErrorEscuela('El nombre del período debe ser corto, por ejemplo "2027".');
+  if (valor.mesInicio && !/^20\d\d-(0[1-9]|1[0-2])$/.test(valor.mesInicio)) throw new ErrorEscuela("Elige el mes de inicio de clases (año y mes, por ejemplo 2027-01).");
+  if (valor.abierto && (!valor.periodo || !valor.mesInicio)) throw new ErrorEscuela("Para abrir las inscripciones escribe el nombre del período y el mes en que empiezan las clases.");
+  await db().insert(schema.configuracion).values({ clave: "inscripciones", valor }).onConflictDoUpdate({ target: schema.configuracion.clave, set: { valor } });
+}
+
+/** Desde cuándo cuenta quien se inscribe hoy: el primer día del mes de inicio si aún no llega; si no, hoy. */
+export const inicioDeClases = (i: Pick<Inscripciones, "mesInicio">) => (i.mesInicio > periodoActual() ? `${i.mesInicio}-01` : hoy());
+
+/** Fecha con la que se calcula la edad de un solicitante. */
+export const fechaDeEdad = (i: Pick<Inscripciones, "mesInicio">) => (i.mesInicio ? `${i.mesInicio}-01` : hoy());
+
+export type DatosNino = { nombres: string; apellidos: string; fechaNacimiento: string; observaciones: string };
+export type DatosSolicitud = { repNombre: string; repCedula: string; repTelefono: string; repCorreo: string; ninos: DatosNino[] };
+
+const limpio = (t: string, max = 80) => t.replace(/\s+/g, " ").trim().slice(0, max);
+const sinAcentos = (t: string) => limpio(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Teléfono venezolano (0412…) o internacional con +. Devuelve null si no sirve para WhatsApp. */
+export function telefonoValido(t: string): string | null {
+  if (!/^\s*\+?[\d\s().-]+$/.test(t)) return null;
+  const n = t.replace(/\D/g, "");
+  if (t.trim().startsWith("+")) return n.length >= 10 && n.length <= 15 ? `+${n}` : null;
+  if (/^0[24]\d{9}$/.test(n)) return n;
+  if (/^[24]\d{9}$/.test(n)) return `0${n}`;
+  if (/^58[24]\d{9}$/.test(n)) return `+${n}`;
+  return null;
+}
+
+/** Revisa y normaliza lo que se escribió en el formulario público. */
+export function validarSolicitud(d: DatosSolicitud): DatosSolicitud {
+  const mal = (m: string): never => { throw new ErrorEscuela(m); };
+  const repNombre = limpio(d.repNombre);
+  const repCedula = limpio(d.repCedula, 20);
+  const repCorreo = d.repCorreo.trim().toLowerCase().slice(0, 120);
+  if (repNombre.length < 3) mal("Escribe tu nombre y apellido.");
+  if (repCedula.replace(/\D/g, "").length < 5) mal("Escribe tu número de cédula.");
+  const repTelefono = telefonoValido(d.repTelefono) ?? mal("Revisa tu WhatsApp: escribe el número completo, por ejemplo 0412 1234567 (o con + y el código de otro país).");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(repCorreo)) mal("Revisa tu correo: será tu usuario para entrar al portal.");
+  if (d.ninos.length === 0) mal("Agrega al menos un niño o joven.");
+  if (d.ninos.length > MAX_HERMANOS) mal(`Puedes enviar hasta ${MAX_HERMANOS} a la vez.`);
+  const ninos = d.ninos.map((n, i) => {
+    const quien = d.ninos.length > 1 ? ` (niño ${i + 1})` : "";
+    const nombres = limpio(n.nombres), apellidos = limpio(n.apellidos);
+    if (nombres.length < 2 || apellidos.length < 2) mal(`Escribe los nombres y apellidos${quien}.`);
+    const f = n.fechaNacimiento;
+    const t = /^\d{4}-\d{2}-\d{2}$/.test(f) ? Date.parse(`${f}T12:00:00Z`) : Number.NaN;
+    if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== f) mal(`Indica la fecha de nacimiento${quien}.`);
+    if (f > hoy()) mal(`La fecha de nacimiento no puede ser futura${quien}.`);
+    const edad = edadEn(f, hoy());
+    if (edad < 2 || edad > 25) mal(`Revisa la fecha de nacimiento${quien}: saldría con ${edad} ${edad === 1 ? "año" : "años"}.`);
+    return { nombres, apellidos, fechaNacimiento: f, observaciones: n.observaciones.trim().slice(0, 1000) };
+  });
+  return { repNombre, repCedula, repTelefono, repCorreo, ninos };
+}
+
+/**
+ * Guarda la solicitud de uno o varios hermanos, todo o nada. No repite a quien ya tiene una solicitud
+ * pendiente o está activo con el mismo correo, nombre y fecha de nacimiento, ni aunque lleguen dos envíos a la vez.
+ * `representanteId` solo se pasa cuando el representante envía desde su portal.
+ */
+export async function enviarSolicitud(datos: DatosSolicitud, representanteId: number | null = null): Promise<{ creadas: number; repetidas: number }> {
+  if (!(await leerInscripciones()).abierto) throw new ErrorEscuela("Las inscripciones están cerradas en este momento. Escríbenos y te avisamos cuando abran.");
+  const d = validarSolicitud(datos);
+  return db().transaction(async (tx) => {
+    // Los envíos del mismo correo hacen fila: así la revisión de repetidos es confiable.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(4202, hashtext(${d.repCorreo}))`);
+    const ya = (await tx.execute<{ nombres: string; apellidos: string; fecha: string | null }>(sql`
+      SELECT nombres, apellidos, fecha_nacimiento::text AS fecha FROM estudiantes
+      WHERE estado IN ('solicitud', 'activo')
+        AND (lower(rep_correo) = ${d.repCorreo} OR representante_id IN (SELECT id FROM usuarios WHERE correo = ${d.repCorreo}))`)).rows;
+    const clave = (n: { nombres: string; apellidos: string }, f: string | null) => `${sinAcentos(`${n.nombres} ${n.apellidos}`)}|${f}`;
+    const vistos = new Set(ya.map((x) => clave(x, x.fecha)));
+    const nuevos = d.ninos.filter((n) => {
+      const k = clave(n, n.fechaNacimiento);
+      if (vistos.has(k)) return false;
+      vistos.add(k);
+      return true;
+    });
+    if (nuevos.length) {
+      await tx.insert(estudiantes).values(nuevos.map((n) => ({ ...n, representanteId, repNombre: d.repNombre, repCedula: d.repCedula, repTelefono: d.repTelefono, repCorreo: d.repCorreo })));
+    }
+    return { creadas: nuevos.length, repetidas: d.ninos.length - nuevos.length };
+  });
+}
+
+// ---------- Cuenta del representante y enlace para crear la clave ----------
+
+/** Cuenta creada al aprobar, todavía sin clave: con este valor ninguna clave sirve para entrar. */
+export const SIN_CLAVE = "sin-clave";
+export const DIAS_ENLACE = 7;
+// El prefijo separa estos enlaces de los de "Olvidé mi clave", que duran una hora.
+const hashInvitacion = (t: string) => `inv:${createHash("sha256").update(t).digest("hex")}`;
+
+/** Crea la cuenta del representante por su correo, o vincula la que ya tenga. */
+async function vincularRepresentante(tx: Tx, e: typeof estudiantes.$inferSelect): Promise<void> {
+  const correo = e.repCorreo.trim().toLowerCase();
+  if (e.representanteId || !/^\S+@\S+\.\S+$/.test(correo)) return;
+  const { usuarios } = schema;
+  await tx.insert(usuarios).values({ nombre: e.repNombre || "Representante", correo, telefono: e.repTelefono, cedula: e.repCedula, claveHash: SIN_CLAVE, rol: "representante" }).onConflictDoNothing();
+  const [u] = await tx.select().from(usuarios).where(eq(usuarios.correo, correo));
+  if (u.rol !== "representante") throw new ErrorEscuela(`El correo ${correo} es de alguien del equipo. Cámbialo en la ficha del estudiante y vuelve a intentar.`);
+  await tx.update(estudiantes).set({ representanteId: u.id }).where(eq(estudiantes.id, e.id));
+}
+
+/** Mensaje de WhatsApp para el representante. Genera un enlace nuevo si todavía no tiene clave. */
+export async function avisoInscripcion(estudianteId: number, base: string): Promise<{ telefono: string; texto: string }> {
+  const [e] = await db().select().from(estudiantes).where(eq(estudiantes.id, estudianteId));
+  if (!e || e.estado !== "activo") throw new ErrorEscuela("Solo se avisa de estudiantes activos.");
+  const { usuarios, tokensClave } = schema;
+  const [[n], [u], [cargo], cfg] = await Promise.all([
+    e.nivelId ? db().select().from(niveles).where(eq(niveles.id, e.nivelId)) : [],
+    e.representanteId ? db().select().from(usuarios).where(eq(usuarios.id, e.representanteId)) : [],
+    db().select().from(cargos).where(and(eq(cargos.estudianteId, e.id), eq(cargos.tipo, "inscripcion"), ne(cargos.estado, "anulado"))).orderBy(desc(cargos.id)).limit(1),
+    leerInscripciones(),
+  ]);
+  let enlaceClave: string | null = null;
+  if (u && u.rol === "representante" && u.claveHash === SIN_CLAVE) {
+    const token = randomBytes(32).toString("hex");
+    await db().insert(tokensClave).values({ usuarioId: u.id, tokenHash: hashInvitacion(token), venceEl: new Date(Date.now() + DIAS_ENLACE * 86400_000) });
+    // Va después de # para que no quede en los registros del servidor.
+    enlaceClave = `${base}/ingresar/crear-clave#${token}`;
+  }
+  const vigente = cargo && (!e.periodoInscripcion || cargo.periodo === e.periodoInscripcion) ? cargo : null;
+  const texto = mensajeInscrito({
+    representante: e.repNombre, alumno: `${e.nombres} ${e.apellidos}`, periodo: e.periodoInscripcion,
+    grupo: n?.nombre ?? "", horario: n?.horario ?? "",
+    monto: monto(vigente?.montoUsd ?? null), pagada: vigente?.estado === "pagado",
+    mesInicio: cfg.mesInicio > periodoActual() ? cfg.mesInicio : "",
+    correo: u?.correo ?? "", enlaceClave, dias: DIAS_ENLACE, ingresar: u && !enlaceClave ? `${base}/ingresar` : null,
+  });
+  return { telefono: e.repTelefono, texto };
+}
+
+/** El representante crea su clave con el enlace. Sirve una sola vez y solo si todavía no tiene clave. */
+export async function crearClaveConEnlace(token: string, clave: string) {
+  if (clave.length < 8) throw new ErrorEscuela("La clave debe tener al menos 8 caracteres.");
+  const claveHash = await bcrypt.hash(clave, 12);
+  const { usuarios, tokensClave } = schema;
+  const vencido = "Este enlace ya se usó o venció. Si ya creaste tu clave, entra por Ingresar; si no, pide otro a la escuela por WhatsApp.";
+  return db().transaction(async (tx) => {
+    const [t] = await tx.update(tokensClave).set({ usadoEl: new Date() })
+      .where(and(eq(tokensClave.tokenHash, hashInvitacion(token)), isNull(tokensClave.usadoEl), gt(tokensClave.venceEl, new Date()))).returning();
+    if (!t) throw new ErrorEscuela(vencido);
+    const [u] = await tx.update(usuarios).set({ claveHash, intentosFallidos: 0, bloqueadoHasta: null })
+      .where(and(eq(usuarios.id, t.usuarioId), eq(usuarios.rol, "representante"), eq(usuarios.activo, true), eq(usuarios.claveHash, SIN_CLAVE))).returning();
+    if (!u) throw new ErrorEscuela(vencido);
+    return u;
+  });
+}
+
+// ---------- Aprobar y renovar ----------
+
+async function cargoInscripcion(tx: Tx, estudianteId: number, n: typeof niveles.$inferSelect | undefined, periodo: string, venceEl: string) {
+  if (!n?.montoInscripcion || Number(n.montoInscripcion) <= 0) return;
+  await tx.insert(cargos).values({
+    estudianteId, tipo: "inscripcion", concepto: `Inscripción${periodo ? ` ${periodo}` : ""} · ${n.nombre}`,
+    periodo: periodo || hoy().slice(0, 4), montoUsd: n.montoInscripcion, venceEl,
+  }).onConflictDoNothing();
+}
+
+/**
+ * Admite una solicitud en el grupo elegido: el estudiante queda activo, con su cargo de inscripción y la cuenta
+ * del representante. La primera mensualidad es la del mes en que empiezan las clases (la genera el cron si es futuro).
+ */
+export async function aprobarInscripcion(estudianteId: number, diaVencimiento: number, nivelElegido?: number) {
   await db().transaction(async (tx) => {
     const [e] = await tx.select().from(estudiantes).where(eq(estudiantes.id, estudianteId)).for("update");
     if (!e || e.estado !== "solicitud") throw new ErrorEscuela("Esta solicitud ya fue atendida.");
-    if (!e.nivelId) throw new ErrorEscuela("Asigna un nivel al estudiante antes de aprobar.");
-    const [n] = await tx.select().from(niveles).where(eq(niveles.id, e.nivelId));
-    await tx.update(estudiantes).set({ estado: "activo", fechaIngreso: hoy() }).where(eq(estudiantes.id, e.id));
-    if (n?.montoInscripcion && Number(n.montoInscripcion) > 0) {
-      await tx.insert(cargos).values({ estudianteId: e.id, tipo: "inscripcion", concepto: `Inscripción · ${n.nombre}`, periodo: hoy().slice(0, 4), montoUsd: n.montoInscripcion, venceEl: hoy() }).onConflictDoNothing();
-    }
-    await generarMensualidades(periodoActual(), diaVencimiento, tx);
+    const nivelId = nivelElegido || e.nivelId;
+    const [n] = nivelId ? await tx.select().from(niveles).where(eq(niveles.id, nivelId)) : [];
+    if (!n) throw new ErrorEscuela("Elige el grupo antes de aprobar.");
+    const cfg = await leerInscripciones(tx);
+    const inicio = inicioDeClases(cfg);
+    await tx.update(estudiantes).set({ estado: "activo", nivelId: n.id, fechaIngreso: inicio, periodoInscripcion: cfg.periodo }).where(eq(estudiantes.id, e.id));
+    await vincularRepresentante(tx, e);
+    await cargoInscripcion(tx, e.id, n, cfg.periodo, hoy());
+    if (inicio <= hoy()) await generarMensualidades(periodoActual(), diaVencimiento, tx, e.id);
+  });
+}
+
+/** Renueva a un alumno (o a uno retirado que regresa) para el período configurado. No toca sus pagos anteriores. */
+export async function renovarEstudiante(estudianteId: number, nivelId: number, diaVencimiento: number) {
+  await db().transaction(async (tx) => {
+    const cfg = await leerInscripciones(tx);
+    if (!cfg.periodo) throw new ErrorEscuela("Primero escribe el nombre del período en Inscripciones.");
+    const [e] = await tx.select().from(estudiantes).where(eq(estudiantes.id, estudianteId)).for("update");
+    if (!e || (e.estado !== "activo" && e.estado !== "retirado")) throw new ErrorEscuela("Solo se renueva a alumnos activos o retirados.");
+    const [previo] = await tx.select({ id: cargos.id }).from(cargos)
+      .where(and(eq(cargos.estudianteId, e.id), eq(cargos.tipo, "inscripcion"), eq(cargos.periodo, cfg.periodo), ne(cargos.estado, "anulado"))).limit(1);
+    if (e.periodoInscripcion === cfg.periodo || (previo && e.estado === "activo")) throw new ErrorEscuela(`${e.nombres} ya está inscrito en el período ${cfg.periodo}.`);
+    const [n] = await tx.select().from(niveles).where(eq(niveles.id, nivelId || e.nivelId || 0));
+    if (!n) throw new ErrorEscuela("Elige el grupo antes de renovar.");
+    const inicio = inicioDeClases(cfg);
+    // Al que regresa no se le cobran los meses antes de que empiecen las clases.
+    const regresa = e.estado === "retirado";
+    await tx.update(estudiantes).set({
+      estado: "activo", nivelId: n.id, periodoInscripcion: cfg.periodo,
+      ...(regresa && (inicio > hoy() || !e.fechaIngreso) ? { fechaIngreso: inicio } : {}),
+    }).where(eq(estudiantes.id, e.id));
+    await vincularRepresentante(tx, e);
+    // Siete días para pagar: renovar a todos a la vez no debe dejarlos en mora al día siguiente.
+    await cargoInscripcion(tx, e.id, n, cfg.periodo, new Date(Date.parse(`${hoy()}T12:00:00Z`) + 7 * 86400_000).toISOString().slice(0, 10));
+    if (regresa && inicio <= hoy()) await generarMensualidades(periodoActual(), diaVencimiento, tx, e.id);
   });
 }
 

@@ -21,7 +21,7 @@ export function FormularioIngreso() {
       <div className="campo"><label htmlFor="i-clave">Clave</label><input id="i-clave" name="clave" type="password" required autoComplete="current-password" /></div>
       <button className="btn" disabled={enviando}>{enviando ? "Entrando…" : "Entrar"}</button>
       <Link href="/ingresar/olvide" style={{ textAlign: "center", fontSize: ".9rem" }}>Olvidé mi clave</Link>
-      <Link href="/portal/registro" style={{ textAlign: "center", fontSize: ".9rem" }}>¿Eres representante y no tienes cuenta? Créala aquí</Link>
+      <Link href="/inscripciones" style={{ textAlign: "center", fontSize: ".9rem" }}>¿Quieres inscribir a un niño? Ve a Inscripciones</Link>
       <Link href="/" style={{ textAlign: "center", fontSize: ".9rem" }}>← Volver al sitio</Link>
     </form>
   );

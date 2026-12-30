@@ -4,6 +4,7 @@ import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { db, hayBaseDeDatos, schema } from "@/db";
 import { sanearTema, TEMA_INICIAL, type Tema } from "./tema";
+import { INSCRIPCIONES_INICIAL, type Inscripciones } from "./util";
 
 export type Escuela = {
   nombre: string;
@@ -64,17 +65,18 @@ export const ESCUELA_INICIAL: Escuela = {
   appInstalada: false,
 };
 
-export async function getConfig(): Promise<{ tema: Tema; escuela: Escuela; cobros: Cobros }> {
+export async function getConfig(): Promise<{ tema: Tema; escuela: Escuela; cobros: Cobros; inscripciones: Inscripciones }> {
   "use cache";
   cacheLife("hours");
   cacheTag("config");
-  if (!hayBaseDeDatos()) return { tema: TEMA_INICIAL, escuela: ESCUELA_INICIAL, cobros: COBROS_INICIAL };
+  if (!hayBaseDeDatos()) return { tema: TEMA_INICIAL, escuela: ESCUELA_INICIAL, cobros: COBROS_INICIAL, inscripciones: INSCRIPCIONES_INICIAL };
   const filas = await db().select().from(schema.configuracion);
   const por = Object.fromEntries(filas.map((f) => [f.clave, f.valor]));
   return {
     tema: sanearTema(por.tema),
     escuela: { ...ESCUELA_INICIAL, ...((por.escuela as Partial<Escuela>) ?? {}) },
     cobros: { ...COBROS_INICIAL, ...((por.cobros as Partial<Cobros>) ?? {}) },
+    inscripciones: { ...INSCRIPCIONES_INICIAL, ...((por.inscripciones as Partial<Inscripciones>) ?? {}) },
   };
 }
 

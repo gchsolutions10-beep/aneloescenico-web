@@ -1,27 +1,29 @@
+import { eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import FormularioSolicitud from "@/components/Inscripciones";
 import { Portada } from "@/components/Piezas";
-import { FormularioInscripcion } from "@/components/Portal";
-import { getNiveles } from "@/lib/datos";
+import { db, schema } from "@/db";
+import { getConfig } from "@/lib/datos";
 import { exigirRepresentante } from "@/lib/sesion";
 
 export const metadata: Metadata = { title: "Inscribir estudiante", robots: { index: false } };
-type Props = { searchParams: Promise<Record<string, string>> };
 
-async function Formulario({ searchParams }: Props) {
-  await exigirRepresentante();
-  const [niveles, q] = await Promise.all([getNiveles(), searchParams]);
-  return <FormularioInscripcion niveles={niveles.map((n) => ({ id: n.id, nombre: n.nombre, edades: n.edades }))} nivelInicial={q.nivel} />;
+async function Formulario() {
+  const s = await exigirRepresentante();
+  const [{ inscripciones }, [yo]] = await Promise.all([getConfig(), db().select().from(schema.usuarios).where(eq(schema.usuarios.id, s.id))]);
+  if (!inscripciones.abierto) return <p className="aviso">Las inscripciones están cerradas en este momento. Te avisaremos cuando abran.</p>;
+  return <FormularioSolicitud representante={{ nombre: yo.nombre, cedula: yo.cedula, telefono: yo.telefono, correo: yo.correo }} />;
 }
 
-export default function Inscribir(props: Props) {
+export default function Inscribir() {
   return (
     <>
-      <Portada ceja="Portal de representantes" titulo={<>Inscribir <em>estudiante</em></>} texto="Llena los datos. La escuela revisa la solicitud y, al aprobarla, verás aquí la inscripción y la mensualidad para pagar." />
+      <Portada ceja="Portal de representantes" titulo={<>Inscribir <em>estudiante</em></>} texto="La escuela revisa la solicitud, confirma el grupo y te escribe por WhatsApp. Al aprobarla, verás aquí lo que hay que pagar." />
       <section className="seccion">
-        <div className="contenedor" style={{ maxWidth: 560 }}>
-          <Suspense fallback={<p className="tenue">Cargando…</p>}><Formulario {...props} /></Suspense>
+        <div className="contenedor" style={{ maxWidth: 620 }}>
+          <Suspense fallback={<p className="tenue">Cargando…</p>}><Formulario /></Suspense>
           <p style={{ marginTop: 24 }}><Link href="/portal">← Volver al portal</Link></p>
         </div>
       </section>

@@ -60,8 +60,8 @@ async function Cobranza({ searchParams }: Props) {
     db().select({ r: reportesPago, quien: usuarios.nombre, telefono: usuarios.telefono }).from(reportesPago).leftJoin(usuarios, eq(reportesPago.usuarioId, usuarios.id)).orderBy(desc(reportesPago.id)).limit(80),
     db().select({ e: estudiantes, debe: sql<string>`sum(${saldoSql()})`, cuantos: sql<number>`count(*)::int`, desde: sql<string>`min(${cargos.venceEl})::text` })
       .from(cargos).innerJoin(estudiantes, eq(cargos.estudianteId, estudiantes.id)).where(sql`${cargos.estado} = 'pendiente' AND ${cargos.venceEl} < ${hoy()}::date`).groupBy(estudiantes.id).orderBy(sql`min(${cargos.venceEl})`),
-    db().select({ total: sql<number>`count(*)::int`, pagadas: sql<number>`count(*) FILTER (WHERE ${cargos.estado} = 'pagado')::int`, cobrado: sql<string>`coalesce(sum(${abonadoSql()}), 0)`, porCobrar: sql<string>`coalesce(sum(${saldoSql()}) FILTER (WHERE ${cargos.estado} IN ('pendiente', 'por_confirmar')), 0)` })
-      .from(cargos).where(sql`${cargos.tipo} = 'mensualidad' AND ${cargos.periodo} = ${periodoActual()}`),
+    db().select({ total: sql<number>`count(*)::int`, pagadas: sql<number>`count(*) FILTER (WHERE ${cargos.estado} = 'pagado')::int`, becados: sql<number>`count(*) FILTER (WHERE ${cargos.estado} = 'pagado' AND ${cargos.becaUsd} > 0)::int`, cobrado: sql<string>`coalesce(sum(${abonadoSql()}), 0)`, porCobrar: sql<string>`coalesce(sum(${saldoSql()}) FILTER (WHERE ${cargos.estado} IN ('pendiente', 'por_confirmar')), 0)` })
+      .from(cargos).where(sql`${cargos.tipo} = 'mensualidad' AND ${cargos.periodo} = ${periodoActual()} AND ${cargos.estado} <> 'anulado'`),
   ]);
   const pendientes = reportes.filter((x) => x.r.estado === "reportado").reverse();
   const cerrados = reportes.filter((x) => x.r.estado !== "reportado").slice(0, 30);
@@ -74,6 +74,7 @@ async function Cobranza({ searchParams }: Props) {
           <li><b>Pagos por confirmar:</b> busca en el banco la referencia y el monto en bolívares. <b>Confirmar pago</b> aplica el dinero y emite el recibo numerado.</li>
           <li>Si llegó otro monto, o va a otro mes o a un hermano, abre <b>Cambiar el monto o a qué se aplica</b>. Si queda algo sin pagar, decides si se deja pendiente o se perdona.</li>
           <li><b>En mora:</b> estudiantes con cargos vencidos; la suma es lo que todavía falta. Escríbele al representante desde aquí.</li>
+          <li>Los meses “Becado” no tienen deuda: no aparecen en mora ni suman como cobrado o por cobrar.</li>
           <li>Las mensualidades se generan solas cada mes para los estudiantes activos. El botón sirve para generarlas en el momento.</li>
         </ol>
       </Ayuda>
@@ -81,7 +82,7 @@ async function Cobranza({ searchParams }: Props) {
       {q.generadas != null && <p className="nota" role="status">{Number(q.generadas) > 0 ? `Se generaron ${q.generadas} mensualidades de ${nombrePeriodo(periodoActual())}.` : `Todos los estudiantes activos ya tenían su mensualidad de ${nombrePeriodo(periodoActual())}.`}</p>}
 
       <section className="cifras">
-        <div className="cifra"><b>{mes.pagadas} de {mes.total}</b><span>Mensualidades de {nombrePeriodo(periodoActual())} pagadas</span></div>
+        <div className="cifra"><b>{mes.pagadas} de {mes.total}</b><span>Al día en {nombrePeriodo(periodoActual())}{mes.becados ? `, de ellos ${mes.becados} ${mes.becados === 1 ? "becado" : "becados"}` : ""}</span></div>
         <div className="cifra"><b>{usd(mes.cobrado)}</b><span>Cobrado del mes</span></div>
         <div className="cifra"><b>{usd(mes.porCobrar)}</b><span>Por cobrar del mes</span></div>
         <div className="cifra"><b>{morosos.length}</b><span>Estudiantes en mora</span></div>

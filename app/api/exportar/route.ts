@@ -26,8 +26,8 @@ export async function GET(req: Request) {
     nombre = `ventas_por_funcion_${desde}_a_${hasta}`;
   } else if (tipo === "estudiantes") {
     const lista = await listaEstudiantes();
-    csv = aCsv(["Apellidos", "Nombres", "Nivel", "Estado", "Beca %", "Ingreso", "Representante", "Cédula", "Teléfono", "Correo", "Debe USD", "Vencido USD"],
-      lista.map((e) => [e.apellidos, e.nombres, e.nivel, ESTADOS_ESTUDIANTE[e.estado] ?? e.estado, e.beca, e.ingreso, e.representante, e.cedula, e.telefono, e.correo, numero(e.debe), numero(e.vencido)]));
+    csv = aCsv(["Apellidos", "Nombres", "Nivel", "Estado", "Beca %", "Beca desde", "Beca hasta", "Monto becado USD", "Ingreso", "Representante", "Cédula", "Teléfono", "Correo", "Debe USD", "Vencido USD"],
+      lista.map((e) => [e.apellidos, e.nombres, e.nivel, ESTADOS_ESTUDIANTE[e.estado] ?? e.estado, e.beca, e.beca ? e.desde_beca : "", e.beca ? e.hasta_beca || "sin fecha de fin" : "", numero(e.becado), e.ingreso, e.representante, e.cedula, e.telefono, e.correo, numero(e.debe), numero(e.vencido)]));
     nombre = `estudiantes_${hoy()}`;
   } else {
     return NextResponse.json({ error: "Reporte desconocido." }, { status: 400 });

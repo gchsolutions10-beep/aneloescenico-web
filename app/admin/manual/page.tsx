@@ -107,7 +107,7 @@ export default function Manual() {
           <li>Pulsa Avisar por WhatsApp: el mensaje lleva un enlace para que cree su clave y entre a pagar. Si venció o se perdió, genera otro desde su ficha.</li>
           <li>Para los alumnos de antes, usa la pestaña Renovaciones. En Primera mensualidad, “Sin cambios” los deja pagando como venían.</li>
           <li>Si se inscribe en la escuela, usa Inscribir en persona. Con su correo se crea la cuenta; avísale desde su ficha.</li>
-          <li>En la ficha cambias nivel, beca y estado, agregas cargos (vestuario, talleres) y cobras en persona.</li>
+          <li>En la ficha cambias nivel y estado, pones la beca, agregas cargos (vestuario, talleres) y cobras en persona.</li>
         </ol>
       </section>
 
@@ -115,6 +115,9 @@ export default function Manual() {
         <h2>Mensualidades y cobranza</h2>
         <ol>
           <li>Cada mes se genera sola la mensualidad de cada estudiante activo, con su beca aplicada. El día de vencimiento se fija en Cobros y tasa.</li>
+          <li><b>Becas:</b> en la ficha pulsa Poner beca (o marca Tiene beca al aprobar, inscribir en persona o renovar). Elige porcentaje, desde qué mes, cuánto dura y si cubre la mensualidad, la inscripción o ambas. Con 100% el mes aparece como “Becado”, sin deuda ni recordatorios, y al terminar vuelve a cobrarse solo.</li>
+          <li>Al poner, cambiar o quitar una beca, “Aplicar también a lo que está pendiente” recalcula lo que aún no se ha pagado. Lo pagado o abonado no cambia. En el Inicio aparecen las becas por terminar, con el botón Extender.</li>
+          <li><b>Acordar un precio:</b> en la ficha (Estado de cuenta), antes de que paguen, marca los cargos del alumno y de sus hermanos y escribe el total acordado. El descuento se reparte solo y la familia ve “Descuento de la escuela”. Los hermanos deben tener el mismo correo del representante.</li>
           <li>El representante la paga desde su portal y reporta la referencia. Tú la confirmas en Cobranza y se emite el recibo numerado.</li>
           <li>Para cobrar en la escuela, en la ficha (Estado de cuenta) marca los cargos y pulsa Registrar cobro y emitir recibo. Si te pagan menos, escribe el Monto recibido y elige Dejar pendiente o Perdonar lo que falta.</li>
           <li>Un pago puede repartirse entre varios meses y hermanos, o usarse para Adelantar un mes. Al confirmar un pago reportado, abre Cambiar el monto o a qué se aplica.</li>

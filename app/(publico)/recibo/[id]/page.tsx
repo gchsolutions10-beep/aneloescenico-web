@@ -40,7 +40,7 @@ async function Recibo({ params }: Props) {
           <thead><tr><th>Concepto</th><th>Estudiante</th><th>Monto</th></tr></thead>
           <tbody>{r.detalle.map((d, i) => (
             <tr key={i}>
-              <td>{d.abono ? "Abono a " : ""}{d.concepto}{d.descuento ? <><br /><small>Descuento de la escuela {usd(d.descuento)}</small></> : null}{d.queda ? <><br /><small>Queda pendiente {usd(d.queda)}</small></> : null}</td>
+              <td>{d.abono ? "Abono a " : ""}{d.concepto}{d.beca ? <><br /><small>Beca {usd(d.beca)}</small></> : null}{d.descuento ? <><br /><small>Descuento de la escuela {usd(d.descuento)}</small></> : null}{d.queda ? <><br /><small>Queda pendiente {usd(d.queda)}</small></> : null}</td>
               <td>{d.estudiante}</td><td>{usd(d.monto)}</td>
             </tr>
           ))}</tbody>

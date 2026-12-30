@@ -4,7 +4,7 @@ import { accionConfirmarConReparto, cobrarEnEscuela } from "@/lib/acciones-escue
 import { bs, usd } from "@/lib/util";
 
 export type CargoReparto = { id: number; estudiante: string; concepto: string; centavos: number; detalle: string; marcado: boolean };
-export type Adelanto = { estudianteId: number; nombre: string; centavos: number; meses: { periodo: string; nombre: string }[] };
+export type Adelanto = { estudianteId: number; nombre: string; meses: { periodo: string; nombre: string; centavos: number }[] };
 
 type Props = {
   cargos: CargoReparto[];
@@ -38,7 +38,7 @@ export default function Reparto(p: Props) {
   const nuevos = meses.flatMap((m) => {
     const a = p.adelantos.find((x) => x.estudianteId === m.estudianteId);
     const mes = a?.meses.find((x) => x.periodo === m.periodo);
-    return a && mes ? [{ clave: `n${m.estudianteId}-${m.periodo}`, ref: m, estudiante: a.nombre, concepto: `Mensualidad ${mes.nombre}`, centavos: a.centavos, detalle: "Mes adelantado" }] : [];
+    return a && mes ? [{ clave: `n${m.estudianteId}-${m.periodo}`, ref: m, estudiante: a.nombre, concepto: `Mensualidad ${mes.nombre}`, centavos: mes.centavos, detalle: "Mes adelantado" }] : [];
   }).sort((a, b) => a.ref.periodo.localeCompare(b.ref.periodo));
   const todas = [...p.cargos.map((c) => ({ ...c, clave: `c${c.id}`, ref: { cargoId: c.id } })), ...nuevos];
   const elegidas = todas.filter((l) => marcados.includes(l.clave) || l.clave.startsWith("n"));
@@ -111,8 +111,8 @@ export default function Reparto(p: Props) {
           }}>
             <option value="">+ Adelantar un mes…</option>
             {libres.map((a) => (
-              <optgroup key={a.estudianteId} label={`${a.nombre} · ${dolares(a.centavos)} al mes`}>
-                {a.meses.map((m) => <option key={m.periodo} value={`${a.estudianteId}|${m.periodo}`}>Mensualidad {m.nombre}{varios ? ` · ${a.nombre}` : ""}</option>)}
+              <optgroup key={a.estudianteId} label={a.nombre}>
+                {a.meses.map((m) => <option key={m.periodo} value={`${a.estudianteId}|${m.periodo}`}>Mensualidad {m.nombre} · {dolares(m.centavos)}{varios ? ` · ${a.nombre}` : ""}</option>)}
               </optgroup>
             ))}
           </select>

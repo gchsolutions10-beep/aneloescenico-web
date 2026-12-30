@@ -4,7 +4,7 @@ import { pagarCargos } from "@/lib/acciones-escuela";
 import type { Cobros } from "@/lib/datos";
 import { subirCaptura } from "./Compra";
 
-type Cargo = { id: number; estudiante: string; concepto: string; monto: number; total: number; abonado: number; descuento: number; vence: string; enMora: boolean };
+type Cargo = { id: number; estudiante: string; concepto: string; monto: number; total: number; beca: number; abonado: number; descuento: number; vence: string; enMora: boolean };
 
 export function PagarCargos({ cargos, cobros, tasa }: { cargos: Cargo[]; cobros: Cobros; tasa: number | null }) {
   const [estado, accion, enviando] = useActionState(pagarCargos, null);
@@ -31,7 +31,7 @@ export function PagarCargos({ cargos, cobros, tasa }: { cargos: Cargo[]; cobros:
           <label key={c.id} className="cargo">
             <input type="checkbox" name="cargo" value={c.id} checked={marcados.includes(c.id)} onChange={(e) => setMarcados(e.target.checked ? [...marcados, c.id] : marcados.filter((x) => x !== c.id))} />
             <span><b>{c.concepto}</b><small>{c.estudiante} · vence {c.vence}{c.enMora && <strong className="mora"> · En mora</strong>}</small>
-              {c.monto < c.total && <small>De {usd(c.total)}{c.abonado > 0 ? ` · Abonado ${usd(c.abonado)}` : ""}{c.descuento > 0 ? ` · Descuento de la escuela ${usd(c.descuento)}` : ""} · Falta {usd(c.monto)}</small>}
+              {c.monto < c.total && <small>De {usd(c.total)}{c.beca > 0 ? ` · Beca ${usd(c.beca)}` : ""}{c.abonado > 0 ? ` · Abonado ${usd(c.abonado)}` : ""}{c.descuento > 0 ? ` · Descuento de la escuela ${usd(c.descuento)}` : ""} · Falta {usd(c.monto)}</small>}
             </span>
             <b>{usd(c.monto)}</b>
           </label>

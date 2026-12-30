@@ -5,18 +5,20 @@ import { Suspense } from "react";
 import Cargando from "@/app/admin/loading";
 import { Resultado } from "@/components/Ayuda";
 import Cajon from "@/components/panel/Cajon";
+import CamposBeca from "@/components/panel/CamposBeca";
 import { BotonBorrar } from "@/components/panel/Confirmar";
 import MenuFila from "@/components/panel/MenuFila";
+import Acuerdo from "@/components/panel/Acuerdo";
 import AvisarWhatsApp from "@/components/panel/AvisarWhatsApp";
 import PrimeraMensualidad from "@/components/panel/PrimeraMensualidad";
 import Reparto from "@/components/panel/Reparto";
 import { db, schema } from "@/db";
 import { restablecerClaveRepresentante } from "@/lib/acciones-clave";
-import { accionAnularCargo, accionEliminarEstudiante, accionPerdonar, accionQuitarPerdon, accionRenovar, agregarCargo, darAccesoPortal, guardarEstudiante, quitarAccesoPortal } from "@/lib/acciones-escuela";
-import { abonosDe, cargosConSaldo, completarAbonos, estadoCargo, ESTADOS_ESTUDIANTE, familiaDelEstudiante, hoy, leerInscripciones, NOMBRE_ESTADO_CARGO, opcionesDeAdelanto, periodoActual, primeraMensualidadSugerida, resumenBorrado, SIN_CLAVE } from "@/lib/escuela";
+import { accionAnularCargo, accionEliminarEstudiante, accionExtenderBeca, accionGuardarBeca, accionPerdonar, accionQuitarPerdon, accionRenovar, agregarCargo, darAccesoPortal, guardarEstudiante, quitarAccesoPortal } from "@/lib/acciones-escuela";
+import { abonosDe, cargosConSaldo, completarAbonos, esBecado, estadoCargo, ESTADOS_ESTUDIANTE, familiaDelEstudiante, hoy, leerInscripciones, NOMBRE_ESTADO_CARGO, opcionesDeAdelanto, periodoActual, primeraMensualidadSugerida, resumenBorrado, SIN_CLAVE } from "@/lib/escuela";
 import { exigirAdmin } from "@/lib/sesion";
 import { getTasa } from "@/lib/tasa";
-import { enlaceWhatsApp, fechaCorta, fechaLarga, usd } from "@/lib/util";
+import { becaDe, becaVigente, enlaceWhatsApp, etiquetaBeca, fechaCorta, fechaLarga, nombreMes, resumenBeca, usd } from "@/lib/util";
 
 export const metadata = { title: "Ficha del estudiante" };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string>> };
@@ -42,7 +44,6 @@ function FormEstudiante({ e, niveles, primera }: { e?: Estudiante; niveles: Nive
         </div>
       </div>
       <div className="fila">
-        <div className="campo"><label htmlFor="es-beca">Beca o descuento (%)</label><input id="es-beca" name="becaPct" type="number" min={0} max={100} defaultValue={e?.becaPct ?? 0} /><small>Aplica a las mensualidades que se generen desde ahora.</small></div>
         {e && e.estado !== "solicitud" && (
           <div className="campo"><label htmlFor="es-est">Estado</label>
             <select id="es-est" name="estado" defaultValue={e.estado}>{["activo", "retirado", "egresado"].map((x) => <option key={x} value={x}>{ESTADOS_ESTUDIANTE[x]}</option>)}</select>
@@ -53,6 +54,7 @@ function FormEstudiante({ e, niveles, primera }: { e?: Estudiante; niveles: Nive
       {primera && (
         <div className="campo"><label htmlFor="es-pri">Primera mensualidad</label><PrimeraMensualidad id="es-pri" {...primera} /><small>Desde qué mes se le cobra la mensualidad.</small></div>
       )}
+      {primera && <CamposBeca id="es-beca" actual={primera.actual} primera={primera.porDefecto} />}
       <h3>Representante</h3>
       <div className="fila">
         <div className="campo"><label htmlFor="es-rn">Nombre</label><input id="es-rn" name="repNombre" defaultValue={e?.repNombre} /></div>
@@ -118,6 +120,10 @@ async function Ficha({ params, searchParams }: Props) {
   const reparto = porCobrar.filter((c) => centavos(c.saldo) > 0).sort((a, b) => Number(a.estudianteId !== e.id) - Number(b.estudianteId !== e.id))
     .map((c) => ({ id: c.id, estudiante: nombreDe(c.estudianteId), concepto: c.concepto, centavos: centavos(c.saldo), detalle: `vence ${dia(c.venceEl)}${c.venceEl < hoy() ? " · En mora" : ""}`, marcado: c.estudianteId === e.id && c.venceEl < hoy() }));
   const base = `/admin/estudiantes/${e.id}`;
+  const actual = periodoActual();
+  const beca = becaDe(e);
+  const conBeca = becaVigente(beca, actual);
+  const becado = susCargos.filter((c) => c.estado !== "anulado").reduce((s, c) => s + centavos(c.becaUsd), 0);
   const iniciales = `${e.nombres[0] ?? ""}${e.apellidos[0] ?? ""}`.toUpperCase();
   const edad = e.fechaNacimiento ? Math.floor((Date.parse(hoy()) - Date.parse(e.fechaNacimiento)) / (365.25 * 86400_000)) : null;
 
@@ -131,7 +137,7 @@ async function Ficha({ params, searchParams }: Props) {
             {nivel && <span className="pastilla" style={{ background: "#f7e7e9", color: "var(--a-vino)" }}>Nivel {nivel.nombre}</span>}
             <span className={`pastilla ${e.estado === "activo" ? "si" : e.estado === "solicitud" ? "oro" : ""}`}>{e.estado === "solicitud" ? "Solicitud sin aprobar" : ESTADOS_ESTUDIANTE[e.estado]}{e.fechaIngreso && e.estado === "activo" ? ` desde ${dia(e.fechaIngreso)}` : ""}</span>
             {vencido > 0 && <span className="pastilla mal">En mora · {usd(vencido)}</span>}
-            {e.becaPct > 0 && <span className="pastilla oro">Beca {e.becaPct}%</span>}
+            {conBeca && <span className="pastilla oro">{etiquetaBeca(beca, actual)}</span>}
           </div>
         </div>
         <div className="acciones">
@@ -145,6 +151,7 @@ async function Ficha({ params, searchParams }: Props) {
       </section>
 
       <Resultado searchParams={searchParams} />
+      {q.becaCambios != null && <p className="nota" role="status">Beca guardada. {Number(q.becaCambios) === 0 ? "No hubo cargos pendientes que recalcular." : `Se ${q.becaCambios === "1" ? "recalculó 1 cargo" : `recalcularon ${q.becaCambios} cargos`}.`}</p>}
       {q.recibo && <p className="nota" role="status">Pago registrado. <Link href={`/recibo/${q.recibo}`} target="_blank">Abrir el recibo para imprimir ↗</Link></p>}
       {e.estado === "solicitud" && <p className="nota aviso">Es una solicitud sin aprobar. Corrige lo que haga falta y apruébala en <Link href="/admin/inscripciones">Inscripciones</Link>.</p>}
 
@@ -169,12 +176,36 @@ async function Ficha({ params, searchParams }: Props) {
                 <div><dt>Nombres y apellidos</dt><dd>{e.nombres} {e.apellidos}</dd></div>
                 <div><dt>Fecha de nacimiento</dt><dd>{e.fechaNacimiento ? `${fechaLarga(new Date(`${e.fechaNacimiento}T12:00:00-04:00`)).replace(/^[a-záéíóú]+, /, "")}${edad != null ? ` · ${edad} años` : ""}` : "—"}</dd></div>
                 <div><dt>Nivel</dt><dd>{nivel?.nombre ?? "Sin nivel"}</dd></div>
-                <div><dt>Beca</dt><dd>{e.becaPct ? `${e.becaPct}% de descuento en la mensualidad` : "Sin beca"}</dd></div>
                 <div style={{ gridColumn: "1 / -1" }}><dt>Observaciones</dt><dd>{e.observaciones || "—"}</dd></div>
                 {e.notas && <div style={{ gridColumn: "1 / -1" }}><dt>Notas internas</dt><dd>{e.notas}</dd></div>}
               </dl>
             </section>
             <div style={{ display: "grid", gap: 16 }}>
+              <section className="panel" style={{ gap: 10 }}>
+                <div className="cab">
+                  <h2>Beca</h2>
+                  <Cajon key={q.ok ?? "beca"} titulo="Beca" boton={conBeca ? "Cambiar beca" : "Poner beca"} botonClase="btn sec chico" descripcion={`${e.nombres} ${e.apellidos}`}>
+                    <form action={accionGuardarBeca} className="formulario-cajon">
+                      <input type="hidden" name="id" value={e.id} />
+                      <CamposBeca id="fi-beca" actual={actual} beca={conBeca ? { ...beca, nota: e.becaNota } : undefined} aplicar={pendientes.length > 0 || susCargos.some((c) => esBecado(c))} abierto />
+                      <div className="cajon-pie">
+                        {e.becaPct > 0 && <button className="btn peligro izq" name="accion" value="quitar" formNoValidate>Quitar la beca</button>}
+                        <button className="btn" name="accion" value="guardar">Guardar beca</button>
+                      </div>
+                    </form>
+                  </Cajon>
+                </div>
+                {conBeca ? <strong>{resumenBeca(beca)}</strong> : <span>{e.becaPct > 0 ? `Sin beca. La anterior (${e.becaPct}%) terminó en ${nombreMes(e.becaHasta)}.` : "Sin beca"}</span>}
+                {e.becaPct > 0 && e.becaNota && <span className="tenue" style={{ fontSize: 13 }}>Nota interna: {e.becaNota}</span>}
+                {becado > 0 && <span className="tenue" style={{ fontSize: 13 }}>Becado hasta ahora: {usd(becado / 100)}</span>}
+                {e.becaPct > 0 && e.becaHasta && (
+                  <form action={accionExtenderBeca} className="acciones">
+                    <input type="hidden" name="id" value={e.id} />
+                    <select name="meses" aria-label="Meses a extender" defaultValue="6" style={{ width: "auto" }}><option value="3">3 meses más</option><option value="6">6 meses más</option><option value="12">12 meses más</option></select>
+                    <button className="btn sec chico">Extender</button>
+                  </form>
+                )}
+              </section>
               {ins.periodo && (e.estado === "activo" || e.estado === "retirado") && (
                 <section className="panel" style={{ gap: 10 }}>
                   <h2>Inscripción {ins.periodo}</h2>
@@ -186,6 +217,7 @@ async function Ficha({ params, searchParams }: Props) {
                         <label htmlFor="rv-pri">Primera mensualidad</label>
                         <PrimeraMensualidad id="rv-pri" actual={periodoActual()} porDefecto={primeraMensualidadSugerida(ins)} sinCambios={e.estado === "activo"} />
                       </div>
+                      <CamposBeca id="rv-beca" actual={periodoActual()} primera={e.estado === "activo" ? periodoActual() : primeraMensualidadSugerida(ins)} aplicar={pendientes.length > 0} etiqueta="Poner o cambiar beca" />
                       <button className="btn">Renovar</button>
                     </form>
                   )}
@@ -213,6 +245,13 @@ async function Ficha({ params, searchParams }: Props) {
         <section className="panel">
           <div className="cab">
             <h2>Estado de cuenta</h2>
+            <div className="acciones">
+            {reparto.length > 0 && (
+              <Cajon key={q.ok ?? "acuerdo"} titulo="Acordar un precio" boton="Acordar un precio" botonClase="btn sec chico" ancho={620} descripcion="Un total por uno o varios cargos, antes de que paguen.">
+                {familia.length === 1 && <p className="nota">¿Tiene hermanos? Deben tener el mismo correo del representante.</p>}
+                <div style={{ marginTop: familia.length === 1 ? 12 : 0 }}><Acuerdo estudianteId={e.id} cargos={reparto} /></div>
+              </Cajon>
+            )}
             <Cajon key={q.ok ?? "cargo"} titulo="Agregar cargo" boton="Agregar cargo" botonClase="btn sec chico" descripcion="Vestuario, uniforme, taller u otro cobro.">
               <form action={agregarCargo} className="formulario-cajon">
                 <input type="hidden" name="estudianteId" value={e.id} />
@@ -224,6 +263,7 @@ async function Ficha({ params, searchParams }: Props) {
                 <div className="cajon-pie"><button className="btn">Agregar cargo</button></div>
               </form>
             </Cajon>
+            </div>
           </div>
           {susCargos.length === 0 ? <div className="vacio"><p>Sin cargos todavía.</p></div> : (
             <div className="tabla tarjetas-e"><table>
@@ -233,25 +273,29 @@ async function Ficha({ params, searchParams }: Props) {
                   const est = estadoCargo(c);
                   const abonado = centavos(c.abonado), perdonado = centavos(c.perdonadoUsd), falta = centavos(c.saldo);
                   const suyos = recibos.filter((r) => r.cargoId === c.id);
+                  const conBecaUsd = centavos(c.becaUsd), neto = centavos(c.montoUsd) - conBecaUsd;
                   const soloPerdon = c.estado === "pagado" && abonado === 0 && perdonado > 0;
+                  // Perdonado entero se llama "perdón"; una rebaja parcial, "descuento".
+                  const quitar = soloPerdon && perdonado >= neto ? "Quitar el perdón" : `Quitar el descuento de ${usd(c.perdonadoUsd)}`;
                   return (
                     <tr key={c.id}>
                       <td className="te-con">{c.concepto}{perdonado > 0 && c.perdonNota && <span className="sub" style={{ whiteSpace: "normal" }}>Nota interna: {c.perdonNota}</span>}</td>
                       <td className="te-ven" style={{ whiteSpace: "nowrap" }}>{dia(c.venceEl)}</td>
                       <td className="te-mon" style={{ fontVariantNumeric: "tabular-nums" }}>
                         {usd(c.montoUsd)}
-                        {abonado > 0 && abonado < centavos(c.montoUsd) && <span className="sub">Abonado {usd(c.abonado)}</span>}
-                        {perdonado > 0 && <span className="sub">Perdonado {usd(c.perdonadoUsd)}</span>}
+                        {conBecaUsd > 0 && <span className="sub">Beca −{usd(c.becaUsd)}</span>}
+                        {abonado > 0 && abonado < neto && <span className="sub">Abonado {usd(c.abonado)}</span>}
+                        {perdonado > 0 && <span className="sub">{soloPerdon ? "Perdonado" : "Descuento"} {usd(c.perdonadoUsd)}</span>}
                         {falta > 0 && falta < centavos(c.montoUsd) && <span className="sub"><b>Falta {usd(c.saldo)}</b></span>}
                       </td>
                       <td className="te-est">
                         <div className="acciones" style={{ gap: 6 }}>
-                          <span className={`pastilla ${soloPerdon ? "azul" : CLASE_CARGO[est]}`}>{soloPerdon ? "Perdonado" : NOMBRE_ESTADO_CARGO[est]}</span>
+                          <span className={`pastilla ${soloPerdon || esBecado(c) ? "azul" : CLASE_CARGO[est]}`}>{esBecado(c) ? "Becado" : soloPerdon ? "Perdonado" : NOMBRE_ESTADO_CARGO[est]}</span>
                           {suyos.map((r) => <Link key={`${r.reporteId}`} href={`/recibo/${r.reporteId}`} target="_blank" style={{ fontSize: 13, whiteSpace: "nowrap" }}>Recibo {r.recibo}{suyos.length > 1 ? ` · ${usd(r.monto)}` : ""} ↗</Link>)}
                           {c.estado === "pendiente" && falta > 0 && (
                             <form action={accionPerdonar}>
                               <input type="hidden" name="id" value={c.id} /><input type="hidden" name="estudianteId" value={e.id} />
-                              <BotonBorrar que="" titulo={`¿Perdonar ${usd(c.saldo)}?`} texto="Perdonar lo que falta" textoConfirmar={`Perdonar ${usd(c.saldo)}`} claseBoton="btn sec chico" intro="Qué pasa:" consecuencias={[`“${c.concepto}” queda sin deuda.`, "No cuenta como dinero cobrado.", "La familia verá “Descuento de la escuela”, nunca el motivo.", "Puedes deshacerlo con “Quitar el perdón”."]}>
+                              <BotonBorrar que="" titulo={`¿Perdonar ${usd(c.saldo)}?`} texto="Perdonar lo que falta" textoConfirmar={`Perdonar ${usd(c.saldo)}`} claseBoton="btn sec chico" intro="Qué pasa:" consecuencias={[`“${c.concepto}” queda sin deuda.`, "No cuenta como dinero cobrado.", "La familia verá “Descuento de la escuela”, nunca el motivo.", "Puedes deshacerlo después desde este mismo cargo."]}>
                                 <div className="campo"><label htmlFor={`mp${c.id}`}>Motivo (opcional, nota interna)</label><input id={`mp${c.id}`} name="motivo" maxLength={300} /></div>
                               </BotonBorrar>
                             </form>
@@ -259,7 +303,7 @@ async function Ficha({ params, searchParams }: Props) {
                           {perdonado > 0 && (c.estado === "pagado" || c.estado === "pendiente") && (
                             <form action={accionQuitarPerdon}>
                               <input type="hidden" name="id" value={c.id} /><input type="hidden" name="estudianteId" value={e.id} />
-                              <button className="btn sec chico">Quitar el perdón</button>
+                              <button className="btn sec chico">{quitar}</button>
                             </form>
                           )}
                         </div>
@@ -283,7 +327,7 @@ async function Ficha({ params, searchParams }: Props) {
                 {anulables.map((c) => (
                   <form key={c.id} action={accionAnularCargo} className="acciones">
                     <input type="hidden" name="id" value={c.id} /><input type="hidden" name="estudianteId" value={e.id} />
-                    <span style={{ flex: 1 }}>{c.concepto} · {usd(c.montoUsd)}</span>
+                    <span style={{ flex: 1 }}>{c.concepto} · {usd(c.saldo)}</span>
                     <BotonBorrar que={`el cargo “${c.concepto}”`} texto="Anular" textoConfirmar="Anular cargo" consecuencias={["Deja de contar como deuda y no se puede cobrar después."]} />
                   </form>
                 ))}

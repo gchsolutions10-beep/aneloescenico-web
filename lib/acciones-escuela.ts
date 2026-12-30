@@ -28,6 +28,11 @@ const captura = (f: FormData) => {
 const mensaje = (x: unknown) => { if (x instanceof e.ErrorEscuela) return x.message; throw x; };
 const conError = (ruta: string, x: unknown) => `${ruta}${ruta.includes("?") ? "&" : "?"}error=${encodeURIComponent(mensaje(x))}`;
 const correoValido = (c: string) => /^\S+@\S+\.\S+$/.test(c);
+/** La beca del formulario, o null si la casilla no está marcada. */
+const leerBeca = (f: FormData): e.BecaEntrada | null => (f.get("becaActiva") ? {
+  pct: txt(f, "becaPct"), desde: txt(f, "becaDesde"), duracion: txt(f, "becaDuracion"), hasta: txt(f, "becaHastaMes"), cubre: txt(f, "becaCubre"), nota: txt(f, "becaNota"),
+} : null);
+const diaDeCobro = async () => (await getConfig()).cobros.diaVencimiento;
 
 // ---------- Inscripciones ----------
 
@@ -108,7 +113,10 @@ export async function accionRenovar(f: FormData) {
   const ficha = txt(f, "desde") === "ficha";
   const ruta = ficha ? `/admin/estudiantes/${id}` : "/admin/inscripciones?tab=renovar";
   let destino = `${ruta}${ficha ? "?" : "&"}ok=${Date.now()}`;
-  try { await e.renovarEstudiante(id, entero(f, "nivelId"), (await getConfig()).cobros.diaVencimiento, txt(f, "primera")); }
+  try {
+    const n = await e.renovarEstudiante(id, entero(f, "nivelId"), await diaDeCobro(), txt(f, "primera"), leerBeca(f), Boolean(f.get("becaAplicar")));
+    if (n) destino += `&becaCambios=${n}`;
+  }
   catch (x) { destino = conError(ruta, x); }
   redirect(destino);
 }
@@ -133,9 +141,9 @@ export async function accionAprobar(f: FormData) {
   const id = entero(f, "id");
   let destino = `/admin/inscripciones?aprobado=${id}&ok=${Date.now()}`;
   try {
-    await e.aprobarInscripcion(id, (await getConfig()).cobros.diaVencimiento, entero(f, "nivelId"), txt(f, "primera"));
+    await e.aprobarInscripcion(id, await diaDeCobro(), entero(f, "nivelId"), txt(f, "primera"), leerBeca(f));
     const [est] = await db().select().from(estudiantes).where(eq(estudiantes.id, id));
-    if (est?.repCorreo) await enviarCorreo(est.repCorreo, "Inscripción aprobada", `Hola ${est.repNombre}:\n\n${est.nombres} ${est.apellidos} fue admitido en la escuela. Entra al portal para ver y pagar la inscripción:\n${urlBase()}/portal\n\nTu usuario es este correo. Si todavía no tienes clave, la escuela te envía por WhatsApp el enlace para crearla.\n\nA-Nelo Escénico`);
+    if (est?.repCorreo) await enviarCorreo(est.repCorreo, "Inscripción aprobada", `Hola ${est.repNombre}:\n\n${est.nombres} ${est.apellidos} fue admitido en la escuela. Entra al portal para ${est.becaPct > 0 && est.becaInscripcion ? "ver su cuenta" : "ver y pagar la inscripción"}:\n${urlBase()}/portal\n\nTu usuario es este correo. Si todavía no tienes clave, la escuela te envía por WhatsApp el enlace para crearla.\n\nA-Nelo Escénico`);
   } catch (x) { destino = conError("/admin/inscripciones", x); }
   redirect(destino);
 }
@@ -152,7 +160,7 @@ export async function guardarEstudiante(f: FormData) {
   const estado = txt(f, "estado");
   const datos = {
     nombres: txt(f, "nombres"), apellidos: txt(f, "apellidos"), fechaNacimiento: fecha(f, "fechaNacimiento"), nivelId: entero(f, "nivelId") || null,
-    becaPct: Math.min(100, Math.max(0, entero(f, "becaPct"))), repNombre: txt(f, "repNombre"), repCedula: txt(f, "repCedula"), repTelefono: txt(f, "repTelefono"),
+    repNombre: txt(f, "repNombre"), repCedula: txt(f, "repCedula"), repTelefono: txt(f, "repTelefono"),
     repCorreo: txt(f, "repCorreo").toLowerCase(), observaciones: txt(f, "observaciones"), notas: txt(f, "notas"),
   };
   if (!datos.nombres || !datos.apellidos) redirect(`/admin/estudiantes/${id || "nuevo"}?error=${encodeURIComponent("Faltan los nombres o los apellidos.")}`);
@@ -161,9 +169,11 @@ export async function guardarEstudiante(f: FormData) {
     redirect(`/admin/estudiantes/${id}?ok=${Date.now()}`);
   }
   // Creado por el equipo: entra directamente como activo, con su inscripción y mensualidad.
+  const beca = leerBeca(f);
+  try { if (beca) e.validarBeca(beca, e.periodoActual()); } catch (x) { redirect(conError("/admin/estudiantes/nuevo", x)); }
   const [nuevo] = await db().insert(estudiantes).values(datos).returning();
   let destino = `/admin/estudiantes/${nuevo.id}?ok=${Date.now()}`;
-  try { await e.aprobarInscripcion(nuevo.id, (await getConfig()).cobros.diaVencimiento, undefined, txt(f, "primera")); } catch (x) { destino = conError(`/admin/estudiantes/${nuevo.id}`, x); }
+  try { await e.aprobarInscripcion(nuevo.id, await diaDeCobro(), undefined, txt(f, "primera"), beca); } catch (x) { destino = conError(`/admin/estudiantes/${nuevo.id}`, x); }
   redirect(destino);
 }
 
@@ -190,6 +200,47 @@ export async function quitarAccesoPortal(f: FormData) {
   await exigirAdmin();
   await db().update(estudiantes).set({ representanteId: null }).where(eq(estudiantes.id, entero(f, "id")));
   redirect(`/admin/estudiantes/${entero(f, "id")}?tab=portal&ok=${Date.now()}`);
+}
+
+// ---------- Panel: becas y precio acordado ----------
+
+export async function accionGuardarBeca(f: FormData) {
+  await exigirAdmin();
+  const id = entero(f, "id");
+  const ruta = `/admin/estudiantes/${id}`;
+  let destino: string;
+  try {
+    const quitar = txt(f, "accion") === "quitar";
+    const beca = quitar ? null : leerBeca(f);
+    if (!quitar && !beca) throw new e.ErrorEscuela("Marca “Tiene beca” para guardarla, o usa “Quitar la beca”.");
+    const n = await e.guardarBeca(id, beca, await diaDeCobro(), Boolean(f.get("becaAplicar")));
+    destino = `${ruta}?ok=${Date.now()}&becaCambios=${n}`;
+  } catch (x) { destino = conError(ruta, x); }
+  redirect(destino);
+}
+
+export async function accionExtenderBeca(f: FormData) {
+  await exigirAdmin();
+  const id = entero(f, "id");
+  const ruta = txt(f, "desde") === "inicio" ? "/admin" : `/admin/estudiantes/${id}`;
+  let destino: string;
+  try {
+    const n = await e.extenderBeca(id, entero(f, "meses"), await diaDeCobro());
+    destino = `${ruta}?ok=${Date.now()}&becaCambios=${n}`;
+  } catch (x) { destino = conError(ruta, x); }
+  redirect(destino);
+}
+
+export async function accionAcordarPrecio(_: Estado, f: FormData): Promise<Estado> {
+  const s = await exigirAdmin();
+  const id = entero(f, "estudianteId");
+  try {
+    let lineas: unknown;
+    try { lineas = JSON.parse(txt(f, "lineas")); } catch { lineas = null; }
+    if (!Array.isArray(lineas) || lineas.length > 60 || lineas.some((l) => !l || typeof l !== "object")) throw new e.ErrorEscuela("No se pudo leer el acuerdo. Actualiza la página.");
+    await e.acordarPrecio({ usuarioId: s.id, estudianteId: id, total: txt(f, "total"), motivo: txt(f, "motivo"), lineas: lineas as e.Acuerdo["lineas"] });
+  } catch (x) { return { error: mensaje(x) }; }
+  redirect(`/admin/estudiantes/${id}?tab=cuenta&ok=${Date.now()}`);
 }
 
 // ---------- Panel: cargos y cobranza ----------

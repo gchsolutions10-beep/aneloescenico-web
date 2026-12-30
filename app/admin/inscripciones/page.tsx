@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import Cargando from "@/app/admin/loading";
 import { Ayuda, Resultado } from "@/components/Ayuda";
 import AvisarWhatsApp from "@/components/panel/AvisarWhatsApp";
+import CamposBeca from "@/components/panel/CamposBeca";
 import { CopiarLista } from "@/components/panel/Cupones";
 import PrimeraMensualidad from "@/components/panel/PrimeraMensualidad";
 import { db, schema } from "@/db";
@@ -82,6 +83,7 @@ function Solicitud({ e, niveles, ins }: { e: Estudiante; niveles: Nivel[]; ins: 
         </select>
         <label htmlFor={`m${e.id}`} style={{ fontWeight: 600 }}>Primera mensualidad</label>
         <PrimeraMensualidad id={`m${e.id}`} actual={periodoActual()} porDefecto={primeraMensualidadSugerida(ins)} />
+        <CamposBeca id={`b${e.id}`} actual={periodoActual()} primera={primeraMensualidadSugerida(ins)} />
         <button className="btn">Aprobar</button>
       </form>
       <div className="acciones">
@@ -124,6 +126,7 @@ async function Renovaciones({ niveles, ins }: { niveles: Nivel[]; ins: Inscripci
             </select>
             <label htmlFor={`m${e.id}`} style={{ fontWeight: 600 }}>Primera mensualidad</label>
             <PrimeraMensualidad id={`m${e.id}`} actual={periodoActual()} porDefecto={primeraMensualidadSugerida(ins)} sinCambios={e.estado === "activo"} />
+            <CamposBeca id={`b${e.id}`} actual={periodoActual()} primera={e.estado === "activo" ? periodoActual() : primeraMensualidadSugerida(ins)} aplicar etiqueta="Poner o cambiar beca" />
             <button className="btn chico">Renovar</button>
           </form>
           {e.repTelefono
@@ -179,6 +182,7 @@ async function Inscripciones({ searchParams }: Props) {
         <ol>
           <li>Escribe el <b>nombre del período</b> y el <b>mes en que empiezan las clases</b>, y pulsa <b>Abrir inscripciones</b>. La portada muestra el aviso y el enlace <b>/inscripciones</b> empieza a recibir solicitudes.</li>
           <li>En cada solicitud revisa la edad y el grupo sugerido, elige el grupo y la <b>Primera mensualidad</b> (desde qué mes se le cobra) y pulsa <b>Aprobar</b>. Se crea el cargo de inscripción y la cuenta del representante.</li>
+          <li>Si el niño tiene beca, abre <b>Beca</b> antes de aprobar y marca <b>Tiene beca</b>.</li>
           <li><b>Días para pagar la inscripción</b> fija cuándo vence ese cargo para los que apruebes o renueves desde ahora (0 = el mismo día).</li>
           <li>Después pulsa <b>Avisar por WhatsApp</b>: el mensaje lleva el enlace para que cree su clave (vale 7 días). Si venció, genera otro desde la ficha del estudiante.</li>
           <li><b>Renovaciones</b> es para los alumnos que ya estaban. Con <b>Sin cambios</b> siguen pagando como venían.</li>
@@ -187,6 +191,7 @@ async function Inscripciones({ searchParams }: Props) {
         </ol>
       </Ayuda>
       <Resultado searchParams={searchParams} ok="Guardado." />
+      {Number(q.becaCambios) > 0 && <p className="nota" role="status">Beca guardada. Se {q.becaCambios === "1" ? "recalculó 1 cargo pendiente" : `recalcularon ${q.becaCambios} cargos pendientes`}.</p>}
       <Interruptor ins={ins} ciudad={escuela.ciudad} />
 
       <nav className="subrayadas" aria-label="Secciones">

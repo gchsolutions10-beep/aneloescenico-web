@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { and, desc, eq, getTableColumns, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { edadEn, INSCRIPCIONES_INICIAL, MAX_HERMANOS, mensajeInscrito, mesesPrimeraMensualidad, monto, sumarMeses, type Inscripciones, usd } from "./util";
+import { type Beca, becaCentavos, becaCubreInscripcion, becaCubreMes, becaDe, becaVigente, edadEn, INSCRIPCIONES_INICIAL, MAX_HERMANOS, mensajeInscrito, mesesPrimeraMensualidad, sumarMeses, type Inscripciones, resumenBeca, usd } from "./util";
 
 const { estudiantes, cargos, reportesPago, niveles, abonos } = schema;
 type Tx = Parameters<Parameters<ReturnType<typeof db>["transaction"]>[0]>[0];
@@ -25,13 +25,13 @@ const enDolares = (c: number) => usd(c / 100);
 const masDias = (fecha: string, dias: number) => new Date(Date.parse(`${fecha}T12:00:00Z`) + dias * 86400_000).toISOString().slice(0, 10);
 
 // ---------- Saldo de un cargo ----------
-// Saldo = monto − perdonado − abonos confirmados. Toda pantalla y reporte usa estos dos fragmentos.
+// Saldo = monto − beca − perdonado − abonos confirmados. Toda pantalla y reporte usa estos dos fragmentos.
 // `alias` es el nombre de la tabla cargos dentro de la consulta (nunca un dato del usuario).
 
 /** Dinero ya abonado a un cargo. */
 export const abonadoSql = (alias = "cargos") => sql.raw(`coalesce((SELECT sum(ab.monto_usd) FROM abonos ab WHERE ab.cargo_id = ${alias}.id), 0)`);
 /** Lo que falta por pagar. Un cargo pagado o anulado no debe nada. */
-export const saldoSql = (alias = "cargos") => sql.raw(`(CASE WHEN ${alias}.estado IN ('pagado', 'anulado') THEN 0 ELSE greatest(0, ${alias}.monto_usd - ${alias}.perdonado_usd - coalesce((SELECT sum(ab.monto_usd) FROM abonos ab WHERE ab.cargo_id = ${alias}.id), 0)) END)::numeric(10,2)`);
+export const saldoSql = (alias = "cargos") => sql.raw(`(CASE WHEN ${alias}.estado IN ('pagado', 'anulado') THEN 0 ELSE greatest(0, ${alias}.monto_usd - ${alias}.beca_usd - ${alias}.perdonado_usd - coalesce((SELECT sum(ab.monto_usd) FROM abonos ab WHERE ab.cargo_id = ${alias}.id), 0)) END)::numeric(10,2)`);
 
 /** Cargos con lo abonado y lo que falta de cada uno. */
 export function cargosConSaldo(tx: Tx | ReturnType<typeof db> = db()) {
@@ -51,8 +51,8 @@ export async function abonosDe(cargoIds: number[]) {
  */
 export async function completarAbonos(): Promise<void> {
   await db().execute(sql`INSERT INTO abonos (reporte_id, cargo_id, monto_usd, creado_el)
-    SELECT c.reporte_id, c.id, c.monto_usd, coalesce(r.confirmado_el, now()) FROM cargos c JOIN reportes_pago r ON r.id = c.reporte_id
-    WHERE c.estado = 'pagado' AND r.estado = 'confirmado' AND c.perdonado_usd = 0 AND c.monto_usd > 0
+    SELECT c.reporte_id, c.id, c.monto_usd - c.beca_usd, coalesce(r.confirmado_el, now()) FROM cargos c JOIN reportes_pago r ON r.id = c.reporte_id
+    WHERE c.estado = 'pagado' AND r.estado = 'confirmado' AND c.perdonado_usd = 0 AND c.monto_usd - c.beca_usd > 0
       AND NOT EXISTS (SELECT 1 FROM abonos a WHERE a.cargo_id = c.id)`);
 }
 
@@ -66,6 +66,8 @@ export function estadoCargo(c: { estado: string; venceEl: string }): "pagado" | 
   if (c.estado === "pendiente" && c.venceEl < hoy()) return "en_mora";
   return c.estado as "pagado";
 }
+/** Un cargo que la beca cubrió entero: no hay nada que pagar ni se emite recibo. */
+export const esBecado = (c: { estado: string; montoUsd: string; becaUsd: string }) => c.estado === "pagado" && aCentavos(c.becaUsd) > 0 && aCentavos(c.becaUsd) >= aCentavos(c.montoUsd);
 export const NOMBRE_ESTADO_CARGO: Record<string, string> = { pagado: "Pagado", por_confirmar: "Pago por confirmar", en_mora: "En mora", pendiente: "Pendiente", anulado: "Anulado" };
 
 function vencimiento(periodo: string, dia: number) {
@@ -80,20 +82,131 @@ export function venceMensualidad(periodo: string, dia: number): string {
 }
 
 /**
- * Crea la mensualidad del período para cada estudiante activo que aún no la tenga.
+ * Crea la mensualidad del período para cada estudiante activo que aún no la tenga, con el precio completo del
+ * grupo y aparte lo que cubre la beca (solo si cubre ese mes). Con beca del 100% el cargo nace sin deuda.
  * Se puede llamar las veces que sea: nunca duplica (restricción única por estudiante y período).
  */
 export async function generarMensualidades(periodo: string, diaVencimiento: number, tx: Tx | ReturnType<typeof db> = db(), soloEstudiante?: number, adelanto = false): Promise<number> {
   const r = await tx.execute(sql`
-    INSERT INTO cargos (estudiante_id, tipo, concepto, periodo, monto_usd, vence_el)
-    SELECT e.id, 'mensualidad', ${`Mensualidad ${nombrePeriodo(periodo)} · `} || n.nombre, ${periodo},
-           round(n.monto_mensualidad * (100 - e.beca_pct) / 100.0, 2), ${venceMensualidad(periodo, diaVencimiento)}::date
-    FROM estudiantes e JOIN niveles n ON n.id = e.nivel_id
-    WHERE e.estado = 'activo' AND n.monto_mensualidad > 0 AND e.beca_pct < 100
-      ${adelanto ? sql`` : sql`AND (e.fecha_ingreso IS NULL OR to_char(e.fecha_ingreso, 'YYYY-MM') <= ${periodo})`}
-      ${soloEstudiante ? sql`AND e.id = ${soloEstudiante}` : sql``}
+    INSERT INTO cargos (estudiante_id, tipo, concepto, periodo, monto_usd, beca_usd, estado, vence_el)
+    SELECT x.id, 'mensualidad', x.concepto, ${periodo}, x.monto, x.beca, CASE WHEN x.beca >= x.monto THEN 'pagado' ELSE 'pendiente' END, ${venceMensualidad(periodo, diaVencimiento)}::date
+    FROM (
+      SELECT e.id, ${`Mensualidad ${nombrePeriodo(periodo)} · `} || n.nombre AS concepto, n.monto_mensualidad AS monto,
+        CASE WHEN e.beca_pct > 0 AND e.beca_mensualidad AND (e.beca_desde = '' OR e.beca_desde <= ${periodo}) AND (e.beca_hasta = '' OR e.beca_hasta >= ${periodo})
+          THEN n.monto_mensualidad - round(n.monto_mensualidad * (100 - e.beca_pct) / 100.0, 2) ELSE 0 END AS beca
+      FROM estudiantes e JOIN niveles n ON n.id = e.nivel_id
+      WHERE e.estado = 'activo' AND n.monto_mensualidad > 0
+        ${adelanto ? sql`` : sql`AND (e.fecha_ingreso IS NULL OR to_char(e.fecha_ingreso, 'YYYY-MM') <= ${periodo})`}
+        ${soloEstudiante ? sql`AND e.id = ${soloEstudiante}` : sql``}
+    ) x
     ON CONFLICT (estudiante_id, tipo, periodo) DO NOTHING`);
   return r.rowCount ?? 0;
+}
+
+// ---------- Becas ----------
+
+export type BecaEntrada = {
+  pct: string | number; desde: string;
+  /** "3", "6", "12" (meses), "sin" (sin fecha de fin) u "otra" (usa `hasta`). */
+  duracion: string; hasta?: string;
+  cubre: string; nota?: string;
+};
+type BecaGuardada = { becaPct: number; becaDesde: string; becaHasta: string; becaMensualidad: boolean; becaInscripcion: boolean; becaNota: string };
+export const SIN_BECA: BecaGuardada = { becaPct: 0, becaDesde: "", becaHasta: "", becaMensualidad: true, becaInscripcion: false, becaNota: "" };
+const esMes = (m: string) => /^20\d\d-(0[1-9]|1[0-2])$/.test(m);
+
+/** Revisa lo escrito en el formulario de beca. `desdePorDefecto` es el mes que se usa si no eligen otro. */
+export function validarBeca(b: BecaEntrada, desdePorDefecto: string): BecaGuardada {
+  const mal = (m: string): never => { throw new ErrorEscuela(m); };
+  const pct = Number(String(b.pct).trim());
+  if (!Number.isInteger(pct) || pct < 1 || pct > 100) mal("La beca va de 1 a 100 por ciento.");
+  const actual = periodoActual();
+  const desde = b.desde || desdePorDefecto;
+  if (!esMes(desde) || desde < sumarMeses(actual, -24) || desde > sumarMeses(actual, 24)) mal("Elige desde qué mes es la beca.");
+  let hasta = "";
+  if (["3", "6", "12"].includes(b.duracion)) hasta = sumarMeses(desde, Number(b.duracion) - 1);
+  else if (b.duracion === "otra") {
+    hasta = b.hasta ?? "";
+    if (!esMes(hasta) || hasta < desde || hasta > sumarMeses(desde, 59)) mal("Elige el último mes de la beca (no puede ser antes del primero).");
+  } else if (b.duracion !== "sin") mal("Elige cuánto dura la beca.");
+  if (!["mensualidad", "inscripcion", "ambas"].includes(b.cubre)) mal("Elige qué cubre la beca.");
+  return { becaPct: pct, becaDesde: desde, becaHasta: hasta, becaMensualidad: b.cubre !== "inscripcion", becaInscripcion: b.cubre !== "mensualidad", becaNota: (b.nota ?? "").trim().slice(0, 300) };
+}
+
+/**
+ * Recalcula la beca en lo que está pendiente. Nunca toca lo pagado, por confirmar, abonado o perdonado, ni los
+ * cargos que ya venían rebajados. Lo que la beca deja de cubrir en meses pasados se conserva. Devuelve cuántos cambió.
+ * `desdeMes` limita el cambio a las mensualidades desde ese mes (al extender).
+ */
+async function aplicarBeca(tx: Tx, alumno: typeof estudiantes.$inferSelect, anterior: Beca, diaVencimiento: number, desdeMes = ""): Promise<number> {
+  const actual = periodoActual();
+  const beca = becaDe(alumno);
+  const suyos = await tx.select({ id: cargos.id }).from(cargos)
+    .where(and(eq(cargos.estudianteId, alumno.id), inArray(cargos.tipo, ["mensualidad", "inscripcion"]), inArray(cargos.estado, ["pendiente", "pagado"]), eq(cargos.becaEnMonto, false)));
+  const filas = await bloquearCargos(tx, suyos.map((c) => c.id));
+  let cambiados = 0;
+  for (const c of filas) {
+    if (aCentavos(c.abonado) > 0 || aCentavos(c.perdonadoUsd) > 0) continue;
+    const mensual = c.tipo === "mensualidad";
+    const mes = mensual ? c.periodo ?? "" : new Date(c.creadoEl.getTime() - 4 * 3600_000).toISOString().slice(0, 7);
+    // Un "Becado" de un mes pasado ya se otorgó. Lo pagado con dinero no llega aquí: no tiene beca total.
+    if (c.estado === "pagado" && !(esBecado(c) && mes >= actual)) continue;
+    if (desdeMes && (!mensual || mes < desdeMes)) continue;
+    const cubre = mensual ? becaCubreMes(beca, mes) : becaCubreInscripcion(beca, actual, alumno.fechaIngreso?.slice(0, 7) ?? actual);
+    const precio = aCentavos(c.montoUsd);
+    const nueva = cubre ? becaCentavos(precio, beca.pct) : 0;
+    if (nueva === aCentavos(c.becaUsd)) continue;
+    if (!cubre && (mensual ? mes < actual : !becaVigente(anterior, actual))) continue;
+    const revive = c.estado === "pagado" && nueva < precio;
+    // Si vuelve a cobrarse y su fecha ya pasó, se le da plazo de nuevo: no nace en mora.
+    const vence = revive && c.venceEl < hoy() ? (mensual ? venceMensualidad(mes, diaVencimiento) : masDias(hoy(), 7)) : c.venceEl;
+    await tx.update(cargos).set({ becaUsd: deCentavos(nueva), estado: nueva >= precio ? "pagado" : "pendiente", venceEl: vence, ...(revive ? { recordadoEl: null, moraAvisadaEl: null } : {}) }).where(eq(cargos.id, c.id));
+    cambiados++;
+  }
+  return cambiados;
+}
+
+/** Bloquea al estudiante sin estorbar a quien esté creando sus cargos. */
+async function bloquearAlumno(tx: Tx, id: number) {
+  const [e] = await tx.select().from(estudiantes).where(eq(estudiantes.id, id)).for("no key update");
+  if (!e) throw new ErrorEscuela("No se encontró al estudiante.");
+  return e;
+}
+
+/** Guarda la beca de un alumno y, si se pide, la aplica a lo pendiente. */
+async function fijarBeca(tx: Tx, e: typeof estudiantes.$inferSelect, datos: BecaGuardada, diaVencimiento: number, aplicarPendientes: boolean, desdeMes = ""): Promise<number> {
+  const [nuevo] = await tx.update(estudiantes).set(datos).where(eq(estudiantes.id, e.id)).returning();
+  const cambiados = aplicarPendientes ? await aplicarBeca(tx, nuevo, becaDe(e), diaVencimiento, desdeMes) : 0;
+  // El mes en curso queda a la vista enseguida, aunque sea "Becado".
+  if (becaCubreMes(becaDe(nuevo), periodoActual())) await generarMensualidades(periodoActual(), diaVencimiento, tx, e.id);
+  return cambiados;
+}
+
+/** Pone, cambia (`beca`) o quita (`null`) la beca desde la ficha. Devuelve cuántos cargos pendientes cambiaron. */
+export async function guardarBeca(estudianteId: number, beca: BecaEntrada | null, diaVencimiento: number, aplicarPendientes: boolean): Promise<number> {
+  return db().transaction(async (tx) => {
+    const e = await bloquearAlumno(tx, estudianteId);
+    return fijarBeca(tx, e, beca ? validarBeca(beca, periodoActual()) : SIN_BECA, diaVencimiento, aplicarPendientes);
+  });
+}
+
+/** Alarga una beca con fecha de fin 3, 6 o 12 meses más. */
+export async function extenderBeca(estudianteId: number, meses: number, diaVencimiento: number): Promise<number> {
+  if (![3, 6, 12].includes(meses)) throw new ErrorEscuela("La beca se extiende 3, 6 o 12 meses.");
+  return db().transaction(async (tx) => {
+    const e = await bloquearAlumno(tx, estudianteId);
+    if (e.becaPct <= 0 || !e.becaHasta) throw new ErrorEscuela("Esa beca no tiene fecha de fin que extender.");
+    const datos = { becaPct: e.becaPct, becaDesde: e.becaDesde, becaHasta: sumarMeses(e.becaHasta, meses), becaMensualidad: e.becaMensualidad, becaInscripcion: e.becaInscripcion, becaNota: e.becaNota };
+    return fijarBeca(tx, e, datos, diaVencimiento, true, sumarMeses(e.becaHasta, 1));
+  });
+}
+
+/** Alumnos activos cuya beca terminó el mes pasado, o termina este mes o el siguiente. */
+export async function becasPorTerminar() {
+  const actual = periodoActual();
+  return db().select().from(estudiantes)
+    .where(sql`${estudiantes.estado} = 'activo' AND ${estudiantes.becaPct} > 0 AND ${estudiantes.becaHasta} BETWEEN ${sumarMeses(actual, -1)} AND ${sumarMeses(actual, 1)}`)
+    .orderBy(estudiantes.becaHasta, estudiantes.apellidos);
 }
 
 // ---------- Inscripciones ----------
@@ -235,11 +348,12 @@ export async function avisoInscripcion(estudianteId: number, base: string): Prom
   const [e] = await db().select().from(estudiantes).where(eq(estudiantes.id, estudianteId));
   if (!e || e.estado !== "activo") throw new ErrorEscuela("Solo se avisa de estudiantes activos.");
   const { usuarios, tokensClave } = schema;
-  const [[n], [u], [cargo], cfg] = await Promise.all([
+  const [[n], [u], [cargo], cfg, [pendiente]] = await Promise.all([
     e.nivelId ? db().select().from(niveles).where(eq(niveles.id, e.nivelId)) : [],
     e.representanteId ? db().select().from(usuarios).where(eq(usuarios.id, e.representanteId)) : [],
     cargosConSaldo().where(and(eq(cargos.estudianteId, e.id), eq(cargos.tipo, "inscripcion"), ne(cargos.estado, "anulado"))).orderBy(desc(cargos.id)).limit(1),
     leerInscripciones(),
+    db().select({ total: sql<string>`coalesce(sum(${saldoSql()}), 0)` }).from(cargos).where(eq(cargos.estudianteId, e.id)),
   ]);
   let enlaceClave: string | null = null;
   if (u && u.rol === "representante" && u.claveHash === SIN_CLAVE) {
@@ -250,18 +364,31 @@ export async function avisoInscripcion(estudianteId: number, base: string): Prom
   }
   const vigente = cargo && (!e.periodoInscripcion || cargo.periodo === e.periodoInscripcion) ? cargo : null;
   const falta = vigente ? aCentavos(vigente.saldo) : 0;
+  // Lo que la familia tiene que pagar por la inscripción, ya con la beca y el descuento.
+  const precio = vigente ? aCentavos(vigente.montoUsd) - aCentavos(vigente.becaUsd) - aCentavos(vigente.perdonadoUsd) : 0;
   const sinDeuda = Boolean(vigente) && falta === 0;
+  const pagada = sinDeuda && aCentavos(vigente!.abonado) > 0;
   const actual = periodoActual();
+  const beca = becaDe(e);
+  const conBeca = becaVigente(beca, actual);
   // El mes que se le dice es el de ese alumno, que puede no ser el de inicio de clases de la escuela.
-  const primera = e.fechaIngreso?.slice(0, 7) ?? "";
+  let primera = e.fechaIngreso?.slice(0, 7) ?? "";
   const propia = primera > actual ? primera !== cfg.mesInicio : primera === actual && cfg.mesInicio > actual;
+  let decirPrimera = propia;
+  // Con beca total no se le pide pagar los meses cubiertos: el primero que paga es el siguiente.
+  const desdeQue = [primera, actual].sort()[1];
+  if (conBeca && beca.pct === 100 && becaCubreMes(beca, desdeQue)) {
+    primera = beca.hasta ? sumarMeses(beca.hasta, 1) : "";
+    decirPrimera = Boolean(primera);
+  }
   const texto = mensajeInscrito({
     representante: e.repNombre, alumno: `${e.nombres} ${e.apellidos}`, periodo: e.periodoInscripcion,
     grupo: n?.nombre ?? "", horario: n?.horario ?? "",
-    monto: monto(vigente?.montoUsd ?? null), pagada: sinDeuda && aCentavos(vigente!.perdonadoUsd) === 0,
-    cubierta: sinDeuda && aCentavos(vigente!.perdonadoUsd) > 0,
-    falta: vigente && falta > 0 && falta < aCentavos(vigente.montoUsd) ? enDolares(falta) : null,
-    mesInicio: !propia && cfg.mesInicio > actual ? cfg.mesInicio : "", primeraMensualidad: propia ? primera : "",
+    monto: vigente ? enDolares(pagada ? precio : precio || aCentavos(vigente.montoUsd)) : null,
+    pagada, cubierta: sinDeuda && !pagada,
+    falta: vigente && falta > 0 && falta < precio ? enDolares(falta) : null,
+    beca: conBeca ? resumenBeca(beca) : "", sinPagos: conBeca && aCentavos(pendiente.total) === 0,
+    mesInicio: !propia && cfg.mesInicio > actual ? cfg.mesInicio : "", primeraMensualidad: decirPrimera ? primera : "",
     correo: u?.correo ?? "", enlaceClave, dias: DIAS_ENLACE, ingresar: u && !enlaceClave ? `${base}/ingresar` : null,
   });
   return { telefono: e.repTelefono, texto };
@@ -286,11 +413,14 @@ export async function crearClaveConEnlace(token: string, clave: string) {
 
 // ---------- Aprobar y renovar ----------
 
-async function cargoInscripcion(tx: Tx, estudianteId: number, n: typeof niveles.$inferSelect | undefined, periodo: string, venceEl: string) {
+async function cargoInscripcion(tx: Tx, estudianteId: number, n: typeof niveles.$inferSelect | undefined, periodo: string, venceEl: string, primera: string) {
   if (!n?.montoInscripcion || Number(n.montoInscripcion) <= 0) return;
+  const [e] = await tx.select().from(estudiantes).where(eq(estudiantes.id, estudianteId));
+  const precio = aCentavos(n.montoInscripcion);
+  const beca = becaCubreInscripcion(becaDe(e), periodoActual(), primera) ? becaCentavos(precio, e.becaPct) : 0;
   await tx.insert(cargos).values({
     estudianteId, tipo: "inscripcion", concepto: `Inscripción${periodo ? ` ${periodo}` : ""} · ${n.nombre}`,
-    periodo: periodo || hoy().slice(0, 4), montoUsd: n.montoInscripcion, venceEl,
+    periodo: periodo || hoy().slice(0, 4), montoUsd: n.montoInscripcion, becaUsd: deCentavos(beca), estado: beca >= precio ? "pagado" : "pendiente", venceEl,
   }).onConflictDoNothing();
 }
 
@@ -298,7 +428,7 @@ async function cargoInscripcion(tx: Tx, estudianteId: number, n: typeof niveles.
  * Admite una solicitud en el grupo elegido: el estudiante queda activo, con su cargo de inscripción y la cuenta
  * del representante. `primera` es el mes de su primera mensualidad (si es futuro, la genera el cron).
  */
-export async function aprobarInscripcion(estudianteId: number, diaVencimiento: number, nivelElegido?: number, primera?: string) {
+export async function aprobarInscripcion(estudianteId: number, diaVencimiento: number, nivelElegido?: number, primera?: string, beca?: BecaEntrada | null) {
   await db().transaction(async (tx) => {
     const [e] = await tx.select().from(estudiantes).where(eq(estudiantes.id, estudianteId)).for("update");
     if (!e || e.estado !== "solicitud") throw new ErrorEscuela("Esta solicitud ya fue atendida.");
@@ -310,7 +440,8 @@ export async function aprobarInscripcion(estudianteId: number, diaVencimiento: n
     const inicio = mes > periodoActual() ? `${mes}-01` : hoy();
     await tx.update(estudiantes).set({ estado: "activo", nivelId: n.id, fechaIngreso: inicio, periodoInscripcion: cfg.periodo }).where(eq(estudiantes.id, e.id));
     await vincularRepresentante(tx, e);
-    await cargoInscripcion(tx, e.id, n, cfg.periodo, masDias(hoy(), cfg.diasPago));
+    if (beca) await tx.update(estudiantes).set(validarBeca(beca, mes)).where(eq(estudiantes.id, e.id));
+    await cargoInscripcion(tx, e.id, n, cfg.periodo, masDias(hoy(), cfg.diasPago), mes);
     if (inicio <= hoy()) await generarMensualidades(periodoActual(), diaVencimiento, tx, e.id);
   });
 }
@@ -319,8 +450,8 @@ export async function aprobarInscripcion(estudianteId: number, diaVencimiento: n
  * Renueva a un alumno (o a uno retirado que regresa) para el período configurado. No toca sus pagos anteriores.
  * `primera` vacía en un alumno activo significa "sin cambios": sigue pagando como venía.
  */
-export async function renovarEstudiante(estudianteId: number, nivelId: number, diaVencimiento: number, primera?: string) {
-  await db().transaction(async (tx) => {
+export async function renovarEstudiante(estudianteId: number, nivelId: number, diaVencimiento: number, primera?: string, beca?: BecaEntrada | null, aplicarPendientes = true): Promise<number> {
+  return db().transaction(async (tx) => {
     const cfg = await leerInscripciones(tx);
     if (!cfg.periodo) throw new ErrorEscuela("Primero escribe el nombre del período en Inscripciones.");
     const [e] = await tx.select().from(estudiantes).where(eq(estudiantes.id, estudianteId)).for("update");
@@ -338,8 +469,11 @@ export async function renovarEstudiante(estudianteId: number, nivelId: number, d
     else if (mes && (!e.fechaIngreso || e.fechaIngreso.slice(0, 7) > mes)) fechaIngreso = hoy();
     await tx.update(estudiantes).set({ estado: "activo", nivelId: n.id, periodoInscripcion: cfg.periodo, ...(fechaIngreso ? { fechaIngreso } : {}) }).where(eq(estudiantes.id, e.id));
     await vincularRepresentante(tx, e);
-    await cargoInscripcion(tx, e.id, n, cfg.periodo, masDias(hoy(), cfg.diasPago));
+    const [al] = await tx.select().from(estudiantes).where(eq(estudiantes.id, e.id));
+    const cambiados = beca ? await fijarBeca(tx, al, validarBeca(beca, mes || periodoActual()), diaVencimiento, aplicarPendientes) : 0;
+    await cargoInscripcion(tx, e.id, n, cfg.periodo, masDias(hoy(), cfg.diasPago), mes || periodoActual());
     if (mes === periodoActual()) await generarMensualidades(mes, diaVencimiento, tx, e.id);
+    return cambiados;
   });
 }
 
@@ -458,10 +592,12 @@ export async function opcionesDeAdelanto(estudianteIds: number[]) {
     db().select({ id: cargos.estudianteId, periodo: cargos.periodo }).from(cargos).where(and(inArray(cargos.estudianteId, estudianteIds), eq(cargos.tipo, "mensualidad"), ne(cargos.estado, "anulado"))),
   ]);
   return alumnos.flatMap(({ e, n }) => {
-    // Mismo cálculo que generarMensualidades: monto del grupo menos la beca, redondeado al centavo.
-    const centavos = Math.round((aCentavos(n.montoMensualidad ?? 0) * (100 - e.becaPct)) / 100);
-    const meses = Array.from({ length: 12 }, (_, i) => sumarMeses(periodoActual(), i + 1)).filter((m) => !ya.some((c) => c.id === e.id && c.periodo === m));
-    return centavos > 0 && meses.length ? [{ estudianteId: e.id, nombre: `${e.nombres} ${e.apellidos}`, centavos, meses: meses.map((m) => ({ periodo: m, nombre: nombrePeriodo(m) })) }] : [];
+    const precio = aCentavos(n.montoMensualidad ?? 0);
+    const beca = becaDe(e);
+    // Mismo cálculo que generarMensualidades. Los meses que la beca cubre enteros no tienen nada que adelantar.
+    const meses = Array.from({ length: 12 }, (_, i) => sumarMeses(periodoActual(), i + 1)).filter((m) => !ya.some((c) => c.id === e.id && c.periodo === m))
+      .map((m) => ({ periodo: m, nombre: nombrePeriodo(m), centavos: precio - (becaCubreMes(beca, m) ? becaCentavos(precio, beca.pct) : 0) })).filter((m) => m.centavos > 0);
+    return meses.length ? [{ estudianteId: e.id, nombre: `${e.nombres} ${e.apellidos}`, meses }] : [];
   });
 }
 
@@ -470,10 +606,12 @@ async function adelantarMes(tx: Tx, estudianteId: number, periodo: string, diaVe
   if (!Array.from({ length: 12 }, (_, i) => sumarMeses(periodoActual(), i + 1)).includes(periodo)) throw new ErrorEscuela("Solo se pueden adelantar los 12 meses siguientes.");
   const creada = await generarMensualidades(periodo, diaVencimiento, tx, estudianteId, true);
   const [c] = await tx.select().from(cargos).where(and(eq(cargos.estudianteId, estudianteId), eq(cargos.tipo, "mensualidad"), eq(cargos.periodo, periodo))).for("update");
-  if (!c) throw new ErrorEscuela("A este estudiante no se le puede adelantar la mensualidad (revisa su estado, grupo y beca).");
+  if (!c) throw new ErrorEscuela("A este estudiante no se le puede adelantar la mensualidad (revisa su estado y grupo).");
   if (!creada) {
     if (c.estado !== "anulado") throw new ErrorEscuela(`La mensualidad de ${nombrePeriodo(periodo)} ya existe. Actualiza la página y márcala en la lista.`);
-    await tx.update(cargos).set({ estado: "pendiente", reporteId: null }).where(eq(cargos.id, c.id));
+    const [e] = await tx.select().from(estudiantes).where(eq(estudiantes.id, estudianteId));
+    const beca = c.becaEnMonto ? aCentavos(c.becaUsd) : becaCubreMes(becaDe(e), periodo) ? becaCentavos(aCentavos(c.montoUsd), e.becaPct) : 0;
+    await tx.update(cargos).set({ estado: "pendiente", reporteId: null, becaUsd: deCentavos(beca) }).where(eq(cargos.id, c.id));
   }
   return c.id;
 }
@@ -534,7 +672,8 @@ async function aplicar(tx: Tx, r: typeof reportesPago.$inferSelect, usuarioId: n
     const e = alumnos.find((x) => x.id === a.c.estudianteId)!;
     detalle.push({
       estudiante: `${e.nombres} ${e.apellidos}`, concepto: a.c.concepto, monto: a.va / 100,
-      ...(a.va < aCentavos(a.c.montoUsd) ? { abono: true } : {}),
+      ...(a.va < aCentavos(a.c.montoUsd) - aCentavos(a.c.becaUsd) - perdonado ? { abono: true } : {}),
+      ...(aCentavos(a.c.becaUsd) > 0 ? { beca: aCentavos(a.c.becaUsd) / 100 } : {}),
       ...(queda > 0 ? { queda: queda / 100 } : {}),
       ...(perdonado > 0 ? { descuento: perdonado / 100 } : {}),
     });
@@ -609,8 +748,53 @@ export async function quitarPerdon(cargoId: number) {
   await db().transaction(async (tx) => {
     const [c] = await bloquearCargos(tx, [cargoId]);
     if (!c || aCentavos(c.perdonadoUsd) <= 0 || (c.estado !== "pagado" && c.estado !== "pendiente")) throw new ErrorEscuela("Ese cargo no tiene nada perdonado que quitar.");
-    const falta = aCentavos(c.montoUsd) - aCentavos(c.abonado);
+    const falta = aCentavos(c.montoUsd) - aCentavos(c.becaUsd) - aCentavos(c.abonado);
     await tx.update(cargos).set({ estado: falta > 0 ? "pendiente" : "pagado", reporteId: falta > 0 ? null : c.reporteId, perdonadoUsd: "0", perdonNota: "", perdonadoPor: null, perdonadoEl: null }).where(eq(cargos.id, cargoId));
+  });
+}
+
+export type Acuerdo = {
+  usuarioId: number; estudianteId: number; total: string | number; motivo?: string;
+  /** `antes` es lo que faltaba cuando se armó el acuerdo; `queda`, lo que se pagará. */
+  lineas: { cargoId: number; antes: string | number; queda: string | number }[];
+};
+
+/**
+ * Acuerda un precio por varios cargos pendientes del alumno y sus hermanos: la diferencia queda como descuento
+ * (se suma a lo perdonado). Todo o nada, con los cargos bloqueados y los saldos recalculados.
+ */
+export async function acordarPrecio(a: Acuerdo): Promise<number> {
+  const total = leerMonto(a.total);
+  const ids = a.lineas.map((l) => Number(l.cargoId));
+  if (ids.length === 0) throw new ErrorEscuela("Marca al menos un cargo.");
+  if (new Set(ids).size !== ids.length || ids.some((i) => !Number.isInteger(i) || i <= 0)) throw new ErrorEscuela("Hay un cargo repetido o que no existe. Actualiza la página.");
+  return db().transaction(async (tx) => {
+    const familia = await familiaDe(tx, [a.estudianteId]);
+    const filas = await bloquearCargos(tx, ids);
+    if (filas.length !== ids.length || filas.some((c) => !familia.includes(c.estudianteId))) throw new ErrorEscuela("Uno de los cargos no es de esta familia.");
+    const lineas = a.lineas.map((l) => {
+      const c = filas.find((x) => x.id === Number(l.cargoId))!;
+      const saldo = aCentavos(c.saldo);
+      if (c.estado === "por_confirmar") throw new ErrorEscuela(`“${c.concepto}” tiene un pago por confirmar. Atiéndelo primero en Cobranza.`);
+      if (c.estado !== "pendiente" || saldo <= 0 || leerMonto(l.antes) !== saldo) throw new ErrorEscuela(`“${c.concepto}” cambió mientras armabas el acuerdo. Actualiza la página.`);
+      const queda = leerMonto(l.queda);
+      if (queda > saldo) throw new ErrorEscuela(`A “${c.concepto}” le faltan ${enDolares(saldo)}: no puede quedar en más.`);
+      return { c, saldo, queda };
+    });
+    const suma = lineas.reduce((s, l) => s + l.saldo, 0);
+    if (total >= suma) throw new ErrorEscuela(`El total acordado debe ser menor que lo que falta (${enDolares(suma)}).`);
+    if (lineas.reduce((s, l) => s + l.queda, 0) !== total) throw new ErrorEscuela(`Lo que queda en cada cargo debe sumar ${enDolares(total)}.`);
+    const motivo = (a.motivo ?? "").trim().slice(0, 300);
+    let cambiados = 0;
+    for (const { c, saldo, queda } of lineas) {
+      if (queda === saldo) continue;
+      await tx.update(cargos).set({
+        estado: queda === 0 ? "pagado" : "pendiente", perdonadoUsd: deCentavos(aCentavos(c.perdonadoUsd) + saldo - queda),
+        perdonNota: motivo || c.perdonNota, perdonadoPor: a.usuarioId, perdonadoEl: new Date(),
+      }).where(eq(cargos.id, c.id));
+      cambiados++;
+    }
+    return cambiados;
   });
 }
 

@@ -275,8 +275,15 @@ export const estudiantes = pgTable("estudiantes", {
   fechaIngreso: date("fecha_ingreso"),
   /** Último período en que se inscribió o renovó ("2027"). Vacío = antes de los períodos. */
   periodoInscripcion: text("periodo_inscripcion").notNull().default(""),
-  /** Descuento sobre la mensualidad, de 0 a 100 (beca, hermanos). */
+  /** Porcentaje de la beca, de 0 a 100. Con 0 no hay beca. */
   becaPct: integer("beca_pct").notNull().default(0),
+  /** Primer y último mes de la beca (AAAA-MM). Vacío = sin límite por ese lado. */
+  becaDesde: text("beca_desde").notNull().default(""),
+  becaHasta: text("beca_hasta").notNull().default(""),
+  becaMensualidad: boolean("beca_mensualidad").notNull().default(true),
+  becaInscripcion: boolean("beca_inscripcion").notNull().default(false),
+  /** Nota interna: el representante no la ve. */
+  becaNota: text("beca_nota").notNull().default(""),
   repNombre: text("rep_nombre").notNull().default(""),
   repCedula: text("rep_cedula").notNull().default(""),
   repTelefono: text("rep_telefono").notNull().default(""),
@@ -306,7 +313,7 @@ export const reportesPago = pgTable("reportes_pago", {
   /** Número correlativo del recibo; se asigna al confirmar. */
   numeroRecibo: integer("numero_recibo").unique(),
   /** Copia de lo pagado, para que el recibo no cambie aunque después se edite un cargo. */
-  detalle: jsonb("detalle").notNull().$type<{ estudiante: string; concepto: string; monto: number; abono?: boolean; queda?: number; descuento?: number }[]>(),
+  detalle: jsonb("detalle").notNull().$type<{ estudiante: string; concepto: string; monto: number; abono?: boolean; queda?: number; descuento?: number; beca?: number }[]>(),
   confirmadoEl: timestamp("confirmado_el", { withTimezone: true }),
   creadoEl,
 });
@@ -320,7 +327,11 @@ export const cargos = pgTable("cargos", {
   periodo: text("periodo"),
   /** Lo que se cobró al crear el cargo. Nunca cambia: lo que falta se calcula con los abonos y lo perdonado. */
   montoUsd: usd("monto_usd").notNull(),
-  /** Parte que la escuela perdonó. No es dinero cobrado. */
+  /** Parte del precio que cubre la beca. No es dinero cobrado ni por cobrar. */
+  becaUsd: usd("beca_usd").notNull().default("0"),
+  /** Cargos anteriores a las becas con duración: su monto ya venía rebajado y la beca no se les vuelve a aplicar. */
+  becaEnMonto: boolean("beca_en_monto").notNull().default(false),
+  /** Parte que la escuela perdonó o descontó. No es dinero cobrado. */
   perdonadoUsd: usd("perdonado_usd").notNull().default("0"),
   /** Nota interna: el representante no la ve. */
   perdonNota: text("perdon_nota").notNull().default(""),

@@ -56,11 +56,12 @@ export function ventasPorFuncion(desde: string, hasta: string) {
     GROUP BY f.id ORDER BY f.fecha_hora DESC NULLS LAST`);
 }
 
-export type FilaEstudiante = { apellidos: string; nombres: string; nivel: string | null; estado: string; beca: number; ingreso: string | null; representante: string; cedula: string; telefono: string; correo: string; debe: string; vencido: string };
+export type FilaEstudiante = { apellidos: string; nombres: string; nivel: string | null; estado: string; beca: number; desde_beca: string; hasta_beca: string; becado: string; ingreso: string | null; representante: string; cedula: string; telefono: string; correo: string; debe: string; vencido: string };
 
 export function listaEstudiantes() {
   return filas<FilaEstudiante>(sql`
-    SELECT e.apellidos, e.nombres, n.nombre AS nivel, e.estado, e.beca_pct AS beca, e.fecha_ingreso::text AS ingreso,
+    SELECT e.apellidos, e.nombres, n.nombre AS nivel, e.estado, e.beca_pct AS beca, e.beca_desde AS desde_beca, e.beca_hasta AS hasta_beca, e.fecha_ingreso::text AS ingreso,
+      coalesce((SELECT sum(c.beca_usd) FROM cargos c WHERE c.estudiante_id = e.id AND c.estado <> 'anulado'), 0)::text AS becado,
       e.rep_nombre AS representante, e.rep_cedula AS cedula, e.rep_telefono AS telefono, e.rep_correo AS correo,
       coalesce((SELECT sum(${saldoSql("c")}) FROM cargos c WHERE c.estudiante_id = e.id AND c.estado = 'pendiente'), 0)::text AS debe,
       coalesce((SELECT sum(${saldoSql("c")}) FROM cargos c WHERE c.estudiante_id = e.id AND c.estado = 'pendiente' AND c.vence_el < (now() AT TIME ZONE 'America/Caracas')::date), 0)::text AS vencido

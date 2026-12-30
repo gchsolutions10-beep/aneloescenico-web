@@ -7,10 +7,10 @@ import { db, schema } from "@/db";
 import { salir } from "@/lib/acciones";
 import { autorizarFicha } from "@/lib/acciones-protagonistas";
 import { getConfig } from "@/lib/datos";
-import { abonosDe, cargosConSaldo, completarAbonos, estadoCargo, ESTADOS_ESTUDIANTE, generarMensualidades, METODOS_ESCUELA, NOMBRE_ESTADO_CARGO, periodoActual } from "@/lib/escuela";
+import { abonosDe, cargosConSaldo, completarAbonos, esBecado, estadoCargo, ESTADOS_ESTUDIANTE, generarMensualidades, METODOS_ESCUELA, NOMBRE_ESTADO_CARGO, periodoActual } from "@/lib/escuela";
 import { exigirRepresentante } from "@/lib/sesion";
 import { getTasa } from "@/lib/tasa";
-import { fechaCorta, usd } from "@/lib/util";
+import { becaDe, etiquetaBeca, fechaCorta, usd } from "@/lib/util";
 
 export const metadata: Metadata = { title: "Portal de representantes", robots: { index: false } };
 type Props = { searchParams: Promise<Record<string, string>> };
@@ -55,7 +55,7 @@ async function Portal({ searchParams }: Props) {
           <div className="desliza"><table className="tabla-simple"><tbody>
             {mios.map(({ e, nivel }) => (
               <tr key={e.id}>
-                <td><b>{e.nombres} {e.apellidos}</b><br /><span className="tenue">{nivel ? `Nivel ${nivel}` : "Grupo por confirmar"}{e.becaPct > 0 ? ` · Beca ${e.becaPct}%` : ""}</span></td>
+                <td><b>{e.nombres} {e.apellidos}</b><br /><span className="tenue">{nivel ? `Nivel ${nivel}` : "Grupo por confirmar"}{etiquetaBeca(becaDe(e), periodoActual()) ? ` · ${etiquetaBeca(becaDe(e), periodoActual())}` : ""}</span></td>
                 <td><span className={`etiqueta ${CLASE[e.estado] ?? ""}`}>{e.estado === "solicitud" ? "Solicitud en revisión" : ESTADOS_ESTUDIANTE[e.estado]}</span></td>
               </tr>
             ))}
@@ -66,7 +66,7 @@ async function Portal({ searchParams }: Props) {
       {pendientes.length > 0 && (
         <div className="caja">
           <h2>Por pagar</h2>
-          <PagarCargos tasa={tasa?.valor ?? null} cobros={cobros} cargos={pendientes.map((c) => ({ id: c.id, estudiante: nombre(c.estudianteId), concepto: c.concepto, monto: Number(c.saldo), total: Number(c.montoUsd), abonado: Number(c.abonado), descuento: Number(c.perdonadoUsd), vence: dia(c.venceEl), enMora: estadoCargo(c) === "en_mora" }))} />
+          <PagarCargos tasa={tasa?.valor ?? null} cobros={cobros} cargos={pendientes.map((c) => ({ id: c.id, estudiante: nombre(c.estudianteId), concepto: c.concepto, monto: Number(c.saldo), total: Number(c.montoUsd), beca: Number(c.becaUsd), abonado: Number(c.abonado), descuento: Number(c.perdonadoUsd), vence: dia(c.venceEl), enMora: estadoCargo(c) === "en_mora" }))} />
         </div>
       )}
       {mios.some((m) => m.e.estado === "activo") && pendientes.length === 0 && <p className="aviso">Estás al día: no tienes pagos pendientes.</p>}
@@ -82,17 +82,19 @@ async function Portal({ searchParams }: Props) {
                 const suyos = recibos.filter((r) => r.cargoId === c.id);
                 const abonado = Number(c.abonado), descuento = Number(c.perdonadoUsd), falta = Number(c.saldo);
                 const soloDescuento = c.estado === "pagado" && abonado === 0 && descuento > 0;
+                const beca = Number(c.becaUsd), neto = Math.round((Number(c.montoUsd) - beca) * 100) / 100;
                 return (
                   <tr key={c.id}>
                     <td>{c.concepto}<br /><span className="tenue">{nombre(c.estudianteId)} · vence {dia(c.venceEl)}</span></td>
                     <td>
                       {usd(c.montoUsd)}
-                      {abonado > 0 && abonado < Number(c.montoUsd) && <><br /><span className="tenue">Abonado {usd(abonado)}</span></>}
+                      {beca > 0 && <><br /><span className="tenue">Beca −{usd(beca)}</span></>}
+                      {abonado > 0 && abonado < neto && <><br /><span className="tenue">Abonado {usd(abonado)}</span></>}
                       {descuento > 0 && <><br /><span className="tenue">Descuento de la escuela {usd(descuento)}</span></>}
                       {falta > 0 && falta < Number(c.montoUsd) && <><br /><b>Falta {usd(falta)}</b></>}
                     </td>
                     <td>
-                      <span className={`etiqueta ${soloDescuento ? "ok" : CLASE[est] ?? ""}`}>{soloDescuento ? "Sin deuda" : NOMBRE_ESTADO_CARGO[est]}</span>
+                      <span className={`etiqueta ${soloDescuento || esBecado(c) ? "ok" : CLASE[est] ?? ""}`}>{esBecado(c) ? "Becado" : soloDescuento ? "Sin deuda" : NOMBRE_ESTADO_CARGO[est]}</span>
                       {suyos.map((r) => <span key={r.reporteId}><br /><Link href={`/recibo/${r.reporteId}`}>Recibo N.º {r.recibo}{suyos.length > 1 ? ` · ${usd(r.monto)}` : ""}</Link></span>)}
                     </td>
                   </tr>

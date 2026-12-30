@@ -99,6 +99,13 @@
       "when": 1798639956872,
       "tag": "0013_abonos",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798641700828,
+      "tag": "0014_becas",
+      "breakpoints": true
     }
   ]
 }

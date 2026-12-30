@@ -436,7 +436,7 @@ details[open] summary { margin-bottom: 8px; }
   <h3>Revisar y aprobar</h3>
   <ul>
     <li>Cada solicitud muestra la edad que tendrá al empezar las clases y el <b>grupo sugerido</b>. Para que haya sugerencia, pon la edad mínima y máxima de cada grupo en <span class="ruta">Escuela › Niveles</span>.</li>
-    <li>Confirma o cambia el grupo, elige la <b>Primera mensualidad</b> (desde qué mes se le cobra: viene puesto el de inicio de clases) y pulsa <span class="boton">Aprobar</span>. Se crea el cargo de inscripción.</li>
+    <li>Confirma o cambia el grupo, elige la <b>Primera mensualidad</b> (desde qué mes se le cobra: viene puesto el de inicio de clases) y pulsa <span class="boton">Aprobar</span>. Se crea el cargo de inscripción. Si tiene beca, abre antes <b>Beca</b> y marca <b>Tiene beca</b> (ver <b>Becas</b>).</li>
     <li>Pulsa <span class="boton">Avisar por WhatsApp</span>. El mensaje ya lleva el grupo, el horario, el monto y un enlace para que el representante <b>cree su clave</b> y entre a pagar. El enlace vale 7 días y sirve una sola vez.</li>
   </ul>
   <figure><img src="{{img 11b-inscripciones}}" alt="Pantalla Inscripciones con el interruptor, el mensaje de campaña y una solicitud con grupo sugerido"><figcaption>Inscripciones: abrir, compartir y aprobar.</figcaption></figure>
@@ -450,12 +450,34 @@ details[open] summary { margin-bottom: 8px; }
   <h3>La ficha del estudiante</h3>
   <p>En <span class="ruta">Escuela › Estudiantes</span>, toca un nombre. La ficha tiene pestañas:</p>
   <ul>
-    <li><b>Resumen:</b> sus datos y los del representante. <span class="boton sec">Editar</span> abre el formulario para cambiar el nivel, poner una <b>beca</b> (porcentaje de descuento en la mensualidad) o cambiar el estado.</li>
+    <li><b>Resumen:</b> sus datos y los del representante. <span class="boton sec">Editar</span> abre el formulario para cambiar el nivel o cambiar el estado. En el recuadro <b>Beca</b> se pone, cambia o quita la beca.</li>
     <li><b>Estado de cuenta:</b> sus cargos (inscripción, mensualidades, vestuario…). Para cobrar en la escuela, marca los cargos, elige la forma de pago y pulsa <span class="boton">Registrar cobro y emitir recibo</span> (ver <b>Cobrar y pagos en partes</b>). Con <span class="boton sec">Agregar cargo</span> sumas otros cobros.</li>
     <li><b>Acceso al portal:</b> dar acceso al representante, enviarle un enlace nuevo para crear su clave o cambiársela si la olvidó.</li>
   </ul>
   <figure><img src="{{img 11-estudiante}}" alt="Ficha de una estudiante con pestañas Resumen, Estado de cuenta y Acceso al portal"><figcaption>La ficha de un estudiante.</figcaption></figure>
   <div class="nota importante"><b>Cuando un estudiante deja la escuela</b><p>Edita su ficha y cambia el estado a <b>Retirado</b>. Deja de generarse su mensualidad y se conservan sus pagos y recibos. Borrar un estudiante elimina todo su historial; úsalo solo para errores o pruebas.</p></div>
+
+  <h3>Becas</h3>
+  <p>En la ficha pulsa <span class="boton sec">Poner beca</span> (o <span class="boton sec">Cambiar beca</span>). Al aprobar una solicitud, inscribir en persona o renovar, abre <b>Beca</b> y marca <b>Tiene beca</b> (al renovar dice <b>Poner o cambiar beca</b>).</p>
+  <ul>
+    <li><b>Porcentaje de la beca</b> (viene en 100), <b>Qué cubre</b> (mensualidad, inscripción o ambas), <b>Desde qué mes</b> y <b>Duración</b> (3 meses, 6 meses, 1 año, sin fecha de fin u otra fecha). Seis meses son seis mensualidades, contando la primera.</li>
+    <li>Antes de guardar se lee en palabras, por ejemplo: <b>Beca 100% de enero a junio 2027. Vuelve a pagar en julio</b>.</li>
+    <li>Con 100% el mes aparece como <b>Becado</b>: no debe nada, no sale en mora ni se le envían recordatorios. Al terminar, vuelve a pagar sin que hagas nada.</li>
+    <li><b>Aplicar también a lo que está pendiente</b> (viene marcada) recalcula lo que aún no se ha pagado. Lo pagado, por confirmar, abonado o perdonado no cambia, y los meses ya becados se conservan.</li>
+    <li>La <b>Nota de la beca</b> solo la ve el equipo. El representante ve la beca y hasta cuándo.</li>
+    <li>En <span class="ruta">Inicio</span>, dentro de <b>Por atender</b>, salen las becas que terminan este mes o el siguiente (y las del mes pasado), con el botón <span class="boton sec">Extender</span>. En Estudiantes, la pestaña <b>Becados</b> los muestra juntos.</li>
+  </ul>
+  <figure><img src="{{img 11d-beca}}" alt="Formulario Beca: porcentaje, qué cubre, desde qué mes y duración, con el resumen en palabras"><figcaption>Poner o cambiar una beca.</figcaption></figure>
+
+  <h3>Acordar un precio antes del pago</h3>
+  <p>Cuando quieres cobrar menos (por ejemplo, dos hermanos por un solo precio), en la ficha abre <b>Estado de cuenta</b> y pulsa <span class="boton sec">Acordar un precio</span>.</p>
+  <ul>
+    <li>Marca los cargos (también los de los hermanos) y escribe el <b>Total acordado</b>. El descuento se reparte solo; puedes ajustar cuánto queda en cada uno. Pulsa <span class="boton">Guardar el precio acordado</span>.</li>
+    <li>Desde ese momento el portal, WhatsApp y Cobranza piden el precio acordado. La familia ve <b>Descuento de la escuela</b>; el motivo es interno.</li>
+    <li>Con total 0 quedan sin deuda. No se puede usar en un cargo con un pago por confirmar. Para deshacerlo: <span class="boton sec">Quitar el descuento</span> en cada cargo.</li>
+    <li>¿No aparecen los hermanos? Deben tener el mismo correo del representante.</li>
+  </ul>
+  <figure><img src="{{img 11e-acuerdo}}" alt="Acordar un precio: dos inscripciones de hermanos quedan en $15 cada una"><figcaption>Precio acordado para dos hermanos.</figcaption></figure>
 
   <h3>Mensualidades y cobranza</h3>
   <ul>
@@ -474,7 +496,7 @@ details[open] summary { margin-bottom: 8px; }
     <li>Todo el dinero recibido tiene que quedar aplicado. No se guarda saldo a favor.</li>
   </ul>
   <figure><img src="{{img 11c-cobro}}" alt="Cobrar en la escuela: se reciben $20 de una mensualidad de $30 y se elige dejar pendientes o perdonar los $10"><figcaption>Cobrar una parte: decides qué pasa con lo que falta.</figcaption></figure>
-  <p>En el estado de cuenta, <span class="boton sec">Perdonar lo que falta</span> quita la deuda aunque no hayan pagado nada, y <span class="boton sec">Quitar el perdón</span> la devuelve. El motivo es una nota interna: el representante solo ve <b>Descuento de la escuela</b>. Lo perdonado no cuenta como dinero cobrado. Un cargo que ya tiene dinero abonado no se puede anular: se perdona.</p>
+  <p>En el estado de cuenta, <span class="boton sec">Perdonar lo que falta</span> quita la deuda aunque no hayan pagado nada, y <span class="boton sec">Quitar el perdón</span> la devuelve. Si solo se rebajó una parte, el botón dice <b>Quitar el descuento de</b> y el monto. El motivo es una nota interna: el representante solo ve <b>Descuento de la escuela</b>. Lo perdonado no cuenta como dinero cobrado. Un cargo que ya tiene dinero abonado no se puede anular: se perdona.</p>
 </section>
 
 <!-- ===================================================== 7 -->

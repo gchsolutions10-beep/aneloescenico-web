@@ -5,7 +5,7 @@ import { hoy } from "@/lib/escuela";
 import { esDinero, esFecha, listaEstudiantes, movimientos, resumir, ventasPorFuncion } from "@/lib/reportes";
 import { exigirAdmin } from "@/lib/sesion";
 import { METODOS } from "@/lib/taquilla";
-import { bs, usd } from "@/lib/util";
+import { bs, nombreMes, usd } from "@/lib/util";
 
 export const metadata = { title: "Reportes" };
 type Props = { searchParams: Promise<Record<string, string>> };
@@ -20,6 +20,8 @@ async function Reportes({ searchParams }: Props) {
   const de = (origen: string) => dinero.filter((m) => m.origen === origen).reduce((a, m) => a + Number(m.usd), 0);
   const activos = estudiantes.filter((e) => e.estado === "activo");
   const rango = `desde=${desde}&hasta=${hasta}`;
+  const actual = hoy().slice(0, 7);
+  const becados = estudiantes.filter((e) => e.estado === "activo" && ((e.beca > 0 && (!e.hasta_beca || e.hasta_beca >= actual)) || Number(e.becado) > 0));
 
   return (
     <>
@@ -77,6 +79,12 @@ async function Reportes({ searchParams }: Props) {
       <section className="panel">
         <div className="cab"><h2>Estudiantes</h2><a className="btn sec chico" href="/api/exportar?tipo=estudiantes">Descargar la lista con deudas (Excel)</a></div>
         <p style={{ margin: 0 }}>{activos.length} activos · deben en total {usd(activos.reduce((a, e) => a + Number(e.debe), 0))}, de los cuales {usd(activos.reduce((a, e) => a + Number(e.vencido), 0))} ya vencieron.</p>
+        {becados.length > 0 && (
+          <div className="tabla"><table>
+            <thead><tr><th>Becado</th><th>Beca</th><th>Hasta</th><th>Monto becado</th></tr></thead>
+            <tbody>{becados.map((e, i) => <tr key={i}><td>{e.nombres} {e.apellidos}</td><td>{e.beca ? `${e.beca}%` : "—"}</td><td>{e.beca ? (e.hasta_beca ? nombreMes(e.hasta_beca) : "Sin fecha de fin") : "—"}</td><td>{usd(e.becado)}</td></tr>)}</tbody>
+          </table></div>
+        )}
       </section>
     </>
   );

@@ -8,11 +8,12 @@ import { Icono } from "@/components/panel/Icono";
 import type { NombreIcono } from "@/components/panel/iconos";
 import { db, schema } from "@/db";
 import { marcarAppInstalada } from "@/lib/acciones";
+import { accionExtenderBeca } from "@/lib/acciones-escuela";
 import { getConfig, getCupos } from "@/lib/datos";
-import { hoy, nombrePeriodo, periodoActual, saldoSql } from "@/lib/escuela";
+import { becasPorTerminar, hoy, nombrePeriodo, periodoActual, saldoSql } from "@/lib/escuela";
 import { esDinero, movimientos } from "@/lib/reportes";
 import { exigirAdmin } from "@/lib/sesion";
-import { enlaceWhatsApp, fechaCorta, hora, usd } from "@/lib/util";
+import { enlaceWhatsApp, fechaCorta, hora, nombreMes, usd } from "@/lib/util";
 
 export const metadata = { title: "Inicio" };
 type Props = { searchParams: Promise<Record<string, string>> };
@@ -39,7 +40,7 @@ async function InicioAdmin({ searchParams }: Props) {
   const desdeGrafico = new Date(Date.parse(`${hoyStr}T12:00:00Z`) - (dias - 1) * 86400_000).toISOString().slice(0, 10);
   const contar = (tabla: PgTable, donde?: SQL) => db().select({ n: count() }).from(tabla).where(donde).then((r) => r[0].n);
 
-  const [{ escuela, cobros }, enVenta, slides, publicadas, nFunciones, nivelesConMonto, sinLeer, pagosEntradas, solicitudes, pagosEscuela, activos, delMes, delGrafico, entradasMes, proximas, cupos, mensualidades, mora] = await Promise.all([
+  const [{ escuela, cobros }, enVenta, slides, publicadas, nFunciones, nivelesConMonto, sinLeer, pagosEntradas, solicitudes, pagosEscuela, activos, delMes, delGrafico, entradasMes, proximas, cupos, mensualidades, mora, becas] = await Promise.all([
     getConfig(),
     contar(schema.funciones, eq(schema.funciones.estado, "a_la_venta")),
     contar(schema.carrusel),
@@ -58,13 +59,14 @@ async function InicioAdmin({ searchParams }: Props) {
              count(*) FILTER (WHERE (creado_el AT TIME ZONE 'America/Caracas')::date = ${hoyStr}::date)::int AS hoy FROM entradas WHERE anulada_el IS NULL`).then((r) => r.rows[0]),
     db().select().from(schema.funciones).where(eq(schema.funciones.estado, "a_la_venta")).orderBy(asc(schema.funciones.fechaHora)).limit(4),
     getCupos(),
-    db().execute<{ total: number; pagadas: number; confirmar: number }>(sql`
-      SELECT count(*)::int AS total, count(*) FILTER (WHERE estado = 'pagado')::int AS pagadas, count(*) FILTER (WHERE estado = 'por_confirmar')::int AS confirmar
-      FROM cargos WHERE tipo = 'mensualidad' AND periodo = ${periodoActual()}`).then((r) => r.rows[0]),
+    db().execute<{ total: number; pagadas: number; becados: number; confirmar: number }>(sql`
+      SELECT count(*)::int AS total, count(*) FILTER (WHERE estado = 'pagado')::int AS pagadas, count(*) FILTER (WHERE estado = 'pagado' AND beca_usd > 0)::int AS becados, count(*) FILTER (WHERE estado = 'por_confirmar')::int AS confirmar
+      FROM cargos WHERE tipo = 'mensualidad' AND periodo = ${periodoActual()} AND estado <> 'anulado'`).then((r) => r.rows[0]),
     db().execute<{ id: number; nombre: string; nivel: string | null; telefono: string; rep: string; debe: string }>(sql`
       SELECT e.id, e.nombres || ' ' || left(e.apellidos, 1) || '.' AS nombre, n.nombre AS nivel, e.rep_telefono AS telefono, e.rep_nombre AS rep, sum(${saldoSql("c")})::text AS debe
       FROM cargos c JOIN estudiantes e ON e.id = c.estudiante_id LEFT JOIN niveles n ON n.id = e.nivel_id
       WHERE c.estado = 'pendiente' AND c.vence_el < ${hoyStr}::date GROUP BY e.id, n.nombre ORDER BY min(c.vence_el) LIMIT 5`).then((r) => r.rows),
+    becasPorTerminar(),
   ]);
 
   // Primeros pasos
@@ -111,6 +113,8 @@ async function InicioAdmin({ searchParams }: Props) {
 
   return (
     <>
+      {q.becaCambios != null && <p className="nota" role="status">Beca extendida.{Number(q.becaCambios) > 0 ? ` Se recalcularon ${q.becaCambios} cargos pendientes.` : ""}</p>}
+      {q.error && <p className="nota mal" role="alert">{q.error}</p>}
       {q.reiniciado && <Aviso key={q.reiniciado} mensaje="Datos reiniciados. La escuela quedó como recién instalada." />}
       <div className="encabezado">
         <div>
@@ -188,13 +192,27 @@ async function InicioAdmin({ searchParams }: Props) {
 
         <section className="panel" aria-label="Por atender" style={{ gap: 4 }}>
           <h2 style={{ marginBottom: 8 }}>Por atender</h2>
-          {atender.length === 0 ? <div className="vacio" style={{ padding: "24px 0" }}><p>No hay nada pendiente.</p></div> : (
+          {atender.length === 0 && becas.length === 0 ? <div className="vacio" style={{ padding: "24px 0" }}><p>No hay nada pendiente.</p></div> : (
             <div className="lista-atender">
               {atender.map((a) => (
                 <div key={a.href}>
                   <span className="punto" style={{ background: a.color }} />
                   <div><strong style={{ fontSize: 14 }}>{a.titulo}</strong><small>{a.detalle}</small></div>
                   <Link className="btn sec chico" href={a.href}>{a.accion}</Link>
+                </div>
+              ))}
+              {becas.map((b) => (
+                <div key={`beca${b.id}`} style={{ flexWrap: "wrap" }}>
+                  <span className="punto" style={{ background: "#a87a1f" }} />
+                  <div style={{ flex: "1 1 180px" }}>
+                    <strong style={{ fontSize: 14 }}><Link href={`/admin/estudiantes/${b.id}`} style={{ color: "inherit" }}>{b.nombres} {b.apellidos}</Link></strong>
+                    <small>Beca {b.becaPct}% · {b.becaHasta < periodoActual() ? "terminó" : "termina"} en {nombreMes(b.becaHasta)}</small>
+                  </div>
+                  <form action={accionExtenderBeca} className="acciones">
+                    <input type="hidden" name="id" value={b.id} /><input type="hidden" name="desde" value="inicio" />
+                    <select name="meses" aria-label={`Meses a extender la beca de ${b.nombres}`} defaultValue="6" style={{ width: "auto" }}><option value="3">3 meses</option><option value="6">6 meses</option><option value="12">12 meses</option></select>
+                    <button className="btn sec chico">Extender</button>
+                  </form>
                 </div>
               ))}
             </div>
@@ -228,12 +246,12 @@ async function InicioAdmin({ searchParams }: Props) {
           <h2>Mensualidades de {nombrePeriodo(periodoActual()).split(" ")[0]}</h2>
           {mensualidades.total === 0 ? <p className="tenue">Aún no se han generado mensualidades este mes.</p> : (
             <div style={{ display: "grid", gap: 6 }}>
-              <span style={{ fontSize: 13, fontVariantNumeric: "tabular-nums" }} className="tenue"><strong style={{ fontSize: 22, color: "var(--a-texto)" }}>{mensualidades.pagadas}</strong> de {mensualidades.total} pagadas</span>
+              <span style={{ fontSize: 13, fontVariantNumeric: "tabular-nums" }} className="tenue"><strong style={{ fontSize: 22, color: "var(--a-texto)" }}>{mensualidades.pagadas}</strong> de {mensualidades.total} al día{mensualidades.becados ? `, de ellos ${mensualidades.becados} ${mensualidades.becados === 1 ? "becado" : "becados"}` : ""}</span>
               <span style={{ height: 10, background: "#ece8e4", borderRadius: 5, overflow: "hidden", display: "flex" }}>
                 <span style={{ width: `${(mensualidades.pagadas / mensualidades.total) * 100}%`, background: "#1f7a4d" }} />
                 <span style={{ width: `${(mensualidades.confirmar / mensualidades.total) * 100}%`, background: "#d6ab52" }} />
               </span>
-              <span className="tenue" style={{ fontSize: 12 }}>Verde: pagadas · Dorado: por confirmar · Gris: pendientes</span>
+              <span className="tenue" style={{ fontSize: 12 }}>Verde: al día · Dorado: por confirmar · Gris: pendientes</span>
             </div>
           )}
           <strong style={{ fontSize: 13, color: "var(--a-mal)" }}>En mora</strong>

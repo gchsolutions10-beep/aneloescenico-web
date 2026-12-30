@@ -12,7 +12,7 @@ import pg from "pg";
 import { db, schema } from "@/db";
 import * as e from "@/lib/escuela";
 import { listaEstudiantes, movimientos } from "@/lib/reportes";
-import { edadEn, nombreMes, sugerirNivel, sumarMeses } from "@/lib/util";
+import { edadEn, nombreMes, repartirAcuerdo, resumenBeca, sugerirNivel, sumarMeses } from "@/lib/util";
 
 const { estudiantes, cargos, reportesPago, niveles, usuarios } = schema;
 const falla = (p: Promise<unknown>, patron: RegExp) => assert.rejects(p, (x: Error) => x instanceof e.ErrorEscuela && patron.test(x.message));
@@ -297,12 +297,12 @@ async function cobros(nivelId: number, admin: number, crearUsuario: (n: string, 
 
   // ---- Adelantar un mes
   const opciones = await e.opcionesDeAdelanto([ana.id, beto.id]);
-  assert.deepEqual(opciones.map((o) => [o.estudianteId, o.centavos, o.meses.length, o.meses[0].periodo]), [[ana.id, 1500, 12, mes(1)], [beto.id, 1500, 12, mes(1)]]);
+  assert.deepEqual(opciones.map((o) => [o.estudianteId, o.meses[0].centavos, o.meses.length, o.meses[0].periodo]), [[ana.id, 1500, 12, mes(1)], [beto.id, 1500, 12, mes(1)]]);
   await falla(cobrar(ana.id, "15", [{ estudianteId: ana.id, periodo: actual, montoUsd: "15" }]), /12 meses siguientes/);
   await falla(cobrar(ana.id, "15", [{ estudianteId: ana.id, periodo: mes(13), montoUsd: "15" }]), /12 meses siguientes/);
   await cobrar(ana.id, "10", [{ estudianteId: ana.id, periodo: mes(2), montoUsd: "10" }]);
   const adelantada = async () => (await de(ana.id)).filter((x) => x.periodo === mes(2));
-  assert.deepEqual((await adelantada()).map((x) => [x.tipo, Number(x.montoUsd), Number(x.saldo), x.estado]), [["mensualidad", 15, 5, "pendiente"]]);
+  assert.deepEqual((await adelantada()).map((x) => [x.tipo, Number(x.montoUsd), Number(x.becaUsd), Number(x.saldo), x.estado]), [["mensualidad", 30, 15, 5, "pendiente"]]);
   await e.generarMensualidades(mes(2), 5);
   assert.equal((await adelantada()).length, 1, "el cron no la repite");
   await falla(cobrar(ana.id, "5", [{ estudianteId: ana.id, periodo: mes(2), montoUsd: "5" }]), /ya existe/);
@@ -385,6 +385,218 @@ async function cobros(nivelId: number, admin: number, crearUsuario: (n: string, 
   await limpiar();
 }
 
+/** Becas con duración y precio acordado. */
+async function becas(nivelId: number, admin: number, crearUsuario: (n: string, rol: string) => Promise<number>) {
+  const limpiar = async () => {
+    await db().execute(sql`TRUNCATE abonos, cargos, reportes_pago, estudiantes RESTART IDENTITY CASCADE`);
+    await db().execute(sql`DELETE FROM configuracion WHERE clave = 'inscripciones'`);
+  };
+  await limpiar();
+  const nora = await crearUsuario("nora", "representante");
+  const ajeno = await crearUsuario("ajeno", "representante");
+  const actual = e.periodoActual();
+  const mes = (n: number) => sumarMeses(actual, n);
+  const nuevo = async (nombres: string, rep: number | null = null, extra: Partial<typeof estudiantes.$inferInsert> = {}) =>
+    (await db().insert(estudiantes).values({ nombres, apellidos: "Beca", nivelId, representanteId: rep, ...extra }).returning())[0];
+  const alumnoDe = async (id: number) => (await db().select().from(estudiantes).where(eq(estudiantes.id, id)))[0];
+  const de = (id: number) => e.cargosConSaldo().where(eq(cargos.estudianteId, id)).orderBy(cargos.id);
+  const uno = async (id: number) => (await e.cargosConSaldo().where(eq(cargos.id, id)))[0];
+  /** [mes o "insc", beca, saldo, estado] de cada cargo, por mes. */
+  const cuenta = async (id: number) => (await de(id)).map((c) => [c.tipo === "inscripcion" ? "insc" : c.periodo, Number(c.becaUsd), Number(c.saldo), c.estado] as const).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  const beca = (extra: Partial<e.BecaEntrada> = {}): e.BecaEntrada => ({ pct: 100, desde: "", duracion: "6", cubre: "mensualidad", ...extra });
+  const cargo = async (estudianteId: number, montoUsd: string, concepto = "Cargo") =>
+    (await db().insert(cargos).values({ estudianteId, tipo: "otro", concepto, montoUsd, venceEl: "2020-01-05" }).returning())[0].id;
+  const cobrar = (estudianteId: number, recibido: string, lineas: e.Linea[]) =>
+    e.cobrarPago({ usuarioId: admin, estudianteId, metodo: "efectivo", referencia: "", tasa: 100, diaVencimiento: 5, reparto: { recibido, lineas } });
+  const recibidoTotal = async () => (await movimientos("2000-01-01", "2999-12-31")).filter((m) => m.origen === "Escuela").reduce((s, m) => s + Number(m.usd), 0);
+
+  // ---- Validación
+  for (const mala of [beca({ pct: 0 }), beca({ pct: 101 }), beca({ pct: "1.5" }), beca({ duracion: "7" }), beca({ cubre: "" }), beca({ desde: "2027-13" }), beca({ duracion: "otra", desde: actual, hasta: mes(-1) })]) {
+    assert.throws(() => e.validarBeca(mala, actual), e.ErrorEscuela);
+  }
+  assert.deepEqual([e.validarBeca(beca({ desde: "2027-01" }), actual).becaHasta, e.validarBeca(beca({ duracion: "12", desde: "2027-01" }), actual).becaHasta, e.validarBeca(beca({ duracion: "sin" }), actual).becaHasta], ["2027-06", "2027-12", ""]);
+  assert.equal(resumenBeca({ pct: 100, desde: "2027-01", hasta: "2027-06", mensualidad: true, inscripcion: false }), "Beca 100% de enero a junio 2027. Vuelve a pagar en julio");
+  paso("valida la beca; 6 meses cuentan el primero y se dicen en palabras");
+
+  // ---- Seis meses exactos, 100%, al aprobar
+  const seis = await nuevo("Seis", nora, { estado: "solicitud", repNombre: "Nora", repTelefono: "04121234567" });
+  await e.aprobarInscripcion(seis.id, 5, nivelId, actual, beca());
+  assert.equal((await alumnoDe(seis.id)).becaHasta, mes(5));
+  assert.deepEqual(await cuenta(seis.id), [[actual, 30, 0, "pagado"], ["insc", 0, 20, "pendiente"]]);
+  for (let i = 1; i <= 6; i++) await e.generarMensualidades(mes(i), 5);
+  await e.generarMensualidades(mes(6), 5);
+  assert.deepEqual((await cuenta(seis.id)).map((c) => c[2]), [0, 0, 0, 0, 0, 0, 30, 20], "paga de nuevo en el séptimo mes");
+  const becado = (await de(seis.id)).find((c) => c.periodo === actual)!;
+  assert.ok(e.esBecado(becado));
+  assert.equal(e.estadoCargo(becado), "pagado");
+  await db().update(cargos).set({ venceEl: "2020-01-05" }).where(eq(cargos.id, becado.id));
+  const avisos = await e.cargosPorAvisar();
+  assert.ok(![...avisos.porVencer, ...avisos.enMora].some((x) => x.c.id === becado.id), "sin correo de cobro");
+  assert.equal((await e.abonosDe([becado.id])).length, 0, "sin recibo");
+  await e.completarAbonos();
+  assert.equal((await e.abonosDe([becado.id])).length, 0);
+  await falla(cobrar(seis.id, "30", [{ cargoId: becado.id, montoUsd: "30" }]), /ya fue pagado/);
+  await falla(e.anularCargo(becado.id), /pendiente/);
+  await Promise.all([e.generarMensualidades(actual, 5), e.generarMensualidades(actual, 5)]);
+  assert.equal((await de(seis.id)).filter((c) => c.periodo === actual).length, 1);
+  const msj = (await e.avisoInscripcion(seis.id, "https://ejemplo.prueba")).texto;
+  assert.match(msj, /Beca 100% de /);
+  assert.match(msj, /que se paga es la de/);
+  assert.match(msj, /\$20/);
+  paso("beca total de 6 meses: cargos “Becado” sin deuda, mora, correo ni recibo; el séptimo se paga; el cron no duplica");
+
+  // ---- Sin fin, parcial, inicio futuro y qué cubre
+  const aprobar = async (nombres: string, b: e.BecaEntrada, primera = actual) => {
+    const a = await nuevo(nombres);
+    await e.aprobarInscripcion(a.id, 5, nivelId, primera, b);
+    return a.id;
+  };
+  const sinFin = await aprobar("Sin fin", beca({ duracion: "sin", cubre: "ambas" }));
+  await e.generarMensualidades(mes(30), 5);
+  assert.deepEqual((await cuenta(sinFin)).map((c) => c[2]), [0, 0, 0]);
+  const media = await aprobar("Media", beca({ pct: 50, cubre: "ambas" }));
+  assert.deepEqual(await cuenta(media), [[actual, 15, 15, "pendiente"], ["insc", 10, 10, "pendiente"]]);
+  const luego = await aprobar("Luego", beca({ desde: mes(2), duracion: "3", cubre: "ambas" }));
+  assert.deepEqual(await cuenta(luego), [[actual, 0, 30, "pendiente"], ["insc", 0, 20, "pendiente"]]);
+  await e.generarMensualidades(mes(1), 5);
+  await e.generarMensualidades(mes(2), 5);
+  assert.deepEqual((await cuenta(luego)).map((c) => c[2]), [30, 30, 0, 20]);
+  const conPrimera = await aprobar("Empieza luego", beca({ cubre: "ambas" }), mes(2));
+  assert.deepEqual(await cuenta(conPrimera), [["insc", 20, 0, "pagado"]], "empieza con su primera mensualidad");
+  const soloIns = await aprobar("Solo inscripcion", beca({ cubre: "inscripcion" }));
+  assert.deepEqual(await cuenta(soloIns), [[actual, 0, 30, "pendiente"], ["insc", 20, 0, "pagado"]]);
+  const soloMen = await aprobar("Solo mensualidad", beca());
+  assert.deepEqual(await cuenta(soloMen), [[actual, 30, 0, "pagado"], ["insc", 0, 20, "pendiente"]]);
+  paso("sin fecha de fin, 50%, inicio futuro y los tres tipos de cobertura");
+
+  // ---- Adelantar dentro y fuera de la beca
+  const [op] = await e.opcionesDeAdelanto([seis.id]);
+  assert.equal(op.meses[0].periodo, mes(7), "los meses becados no se ofrecen");
+  const parcial = await aprobar("Parcial corta", beca({ pct: 50, duracion: "3" }));
+  const [opP] = await e.opcionesDeAdelanto([parcial]);
+  assert.deepEqual(opP.meses.slice(0, 3).map((m) => m.centavos), [1500, 1500, 3000]);
+  await cobrar(parcial, "45", [{ estudianteId: parcial, periodo: mes(1), montoUsd: "15" }, { estudianteId: parcial, periodo: mes(3), montoUsd: "30" }]);
+  assert.deepEqual((await cuenta(parcial)).filter((c) => c[0] === mes(1) || c[0] === mes(3)), [[mes(1), 15, 0, "pagado"], [mes(3), 0, 0, "pagado"]]);
+  paso("adelantar usa la beca solo en los meses que cubre");
+
+  // ---- Cambiar y quitar
+  const cambio = await nuevo("Cambio", null, { estado: "activo" });
+  await e.generarMensualidades(mes(-3), 5, db(), cambio.id, true);
+  await e.generarMensualidades(mes(-2), 5, db(), cambio.id, true);
+  await e.generarMensualidades(mes(-1), 5, db(), cambio.id, true);
+  await e.generarMensualidades(actual, 5, db(), cambio.id);
+  await e.generarMensualidades(mes(1), 5, db(), cambio.id);
+  const porMes = async (n: number) => (await de(cambio.id)).find((c) => c.periodo === mes(n))!;
+  await cobrar(cambio.id, "30", [{ cargoId: (await porMes(-3)).id, montoUsd: "30" }]);
+  await cobrar(cambio.id, "10", [{ cargoId: (await porMes(-2)).id, montoUsd: "10" }]);
+  assert.equal(await e.guardarBeca(cambio.id, beca({ desde: mes(-3), duracion: "12" }), 5, false), 0, "sin la casilla no toca nada");
+  assert.deepEqual((await cuenta(cambio.id)).map((c) => c[2]), [0, 20, 30, 30, 30]);
+  assert.equal(await e.guardarBeca(cambio.id, beca({ desde: mes(-3), duracion: "12" }), 5, true), 3);
+  assert.deepEqual(await cuenta(cambio.id), [[mes(-3), 0, 0, "pagado"], [mes(-2), 0, 20, "pendiente"], [mes(-1), 30, 0, "pagado"], [actual, 30, 0, "pagado"], [mes(1), 30, 0, "pagado"]]);
+  assert.equal(await e.guardarBeca(cambio.id, null, 5, false), 0);
+  assert.equal((await porMes(1)).saldo, "0.00");
+  await e.guardarBeca(cambio.id, beca({ desde: mes(-3), duracion: "12" }), 5, false);
+  assert.equal(await e.guardarBeca(cambio.id, null, 5, true), 2);
+  assert.deepEqual(await cuenta(cambio.id), [[mes(-3), 0, 0, "pagado"], [mes(-2), 0, 20, "pendiente"], [mes(-1), 30, 0, "pagado"], [actual, 0, 30, "pendiente"], [mes(1), 0, 30, "pendiente"]]);
+  assert.equal(e.estadoCargo(await porMes(0)), "pendiente", "lo que vuelve a cobrarse no nace en mora");
+  // Acortar y cambiar de porcentaje
+  await e.guardarBeca(cambio.id, beca({ desde: actual }), 5, true);
+  await e.guardarBeca(cambio.id, beca({ desde: actual, duracion: "otra", hasta: actual }), 5, true);
+  assert.deepEqual((await cuenta(cambio.id)).slice(3).map((c) => c[2]), [0, 30]);
+  await e.guardarBeca(cambio.id, beca({ pct: 50, desde: actual }), 5, true);
+  assert.deepEqual((await cuenta(cambio.id)).slice(3).map((c) => c[2]), [15, 15]);
+  paso("cambiar o quitar la beca: con la casilla recalcula solo lo pendiente; lo pagado, abonado y lo ya becado se conserva");
+
+  // ---- Cargos viejos ya rebajados
+  const vieja = await nuevo("Vieja", null, { estado: "activo", becaPct: 50 });
+  const rebajado = (await db().insert(cargos).values({ estudianteId: vieja.id, tipo: "mensualidad", concepto: "M", periodo: actual, montoUsd: "15", venceEl: "2999-01-01", becaEnMonto: true }).returning())[0].id;
+  await e.guardarBeca(vieja.id, beca({ pct: 50, duracion: "sin" }), 5, true);
+  assert.deepEqual([(await uno(rebajado)).saldo, (await uno(rebajado)).becaUsd], ["15.00", "0.00"]);
+  assert.equal(await e.generarMensualidades(actual, 5, db(), vieja.id), 0);
+  paso("un cargo viejo ya rebajado no se rebaja otra vez");
+
+  // ---- Extender y avisos
+  const fin = await nuevo("Termina", null, { estado: "activo", becaPct: 100, becaDesde: mes(-4), becaHasta: mes(-1) });
+  await e.generarMensualidades(actual, 5, db(), fin.id);
+  const lejos = await nuevo("Lejos", null, { estado: "activo", becaPct: 100, becaHasta: mes(2) });
+  const porTerminar = (await e.becasPorTerminar()).map((a) => a.id);
+  assert.ok(porTerminar.includes(fin.id) && !porTerminar.includes(lejos.id) && !porTerminar.includes(sinFin));
+  assert.equal(await e.extenderBeca(fin.id, 3, 5), 1);
+  assert.equal((await alumnoDe(fin.id)).becaHasta, mes(2));
+  assert.deepEqual(await cuenta(fin.id), [[actual, 30, 0, "pagado"]]);
+  await falla(e.extenderBeca(sinFin, 3, 5), /fecha de fin/);
+  await falla(e.extenderBeca(fin.id, 2, 5), /3, 6 o 12/);
+  paso("extender alarga la beca y cubre lo pendiente desde donde terminaba; el aviso muestra las que vencen");
+
+  // ---- Renovar con beca
+  await e.guardarInscripciones({ abierto: false, periodo: "B2", mesInicio: "" });
+  const renueva = await nuevo("Renueva", null, { estado: "activo" });
+  await e.generarMensualidades(actual, 5, db(), renueva.id);
+  assert.equal(await e.renovarEstudiante(renueva.id, nivelId, 5, "", beca({ cubre: "ambas" })), 1);
+  assert.deepEqual(await cuenta(renueva.id), [[actual, 30, 0, "pagado"], ["insc", 20, 0, "pagado"]]);
+  paso("renovar puede poner la beca y aplicarla a lo pendiente");
+
+  // ---- Totales
+  const resumen = async () => (await db().execute<{ cobrado: string; por: string }>(sql`SELECT (SELECT coalesce(sum(monto_usd), 0) FROM abonos) AS cobrado, coalesce(sum(${e.saldoSql("c")}), 0) AS por FROM cargos c`)).rows[0];
+  const t = await resumen();
+  const pendientes = (await db().select().from(cargos)).reduce((s, c) => s + (c.estado === "pendiente" ? Number(c.montoUsd) - Number(c.becaUsd) - Number(c.perdonadoUsd) : 0), 0);
+  assert.equal(Number(t.por), pendientes - 10, "por cobrar sin lo becado (menos lo abonado)");
+  assert.equal(await recibidoTotal(), Number(t.cobrado));
+  const fila = (await listaEstudiantes()).find((x) => x.nombres === "Seis")!;
+  assert.deepEqual([fila.beca, fila.hasta_beca, Number(fila.becado), Number(fila.debe)], [100, mes(5), 180, 80]);
+  paso("lo becado no suma como cobrado ni por cobrar, y sale en el reporte");
+
+  // ---- Precio acordado
+  await limpiar();
+  const h1 = await nuevo("Uno", nora, { estado: "activo" }), h2 = await nuevo("Dos", nora, { estado: "activo" }), otro = await nuevo("Otro", ajeno, { estado: "activo" });
+  const acordar = (total: string, lineas: e.Acuerdo["lineas"], motivo = "") => e.acordarPrecio({ usuarioId: admin, estudianteId: h1.id, total, motivo, lineas });
+  const linea = (cargoId: number, antes: string, queda: string) => ({ cargoId, antes, queda });
+  assert.deepEqual(repartirAcuerdo([1500, 1500], 2000), [1000, 1000]);
+  assert.deepEqual(repartirAcuerdo([1000, 1000, 1000], 1000), [334, 333, 333]);
+  assert.deepEqual(repartirAcuerdo([1550, 725], 1000), [681, 319]);
+  assert.deepEqual(repartirAcuerdo([1500, 1500], 0), [0, 0]);
+  const i1 = await cargo(h1.id, "15", "Inscripción 1"), i2 = await cargo(h2.id, "15", "Inscripción 2"), x = await cargo(otro.id, "15");
+  await falla(acordar("20", [linea(i1, "15", "10"), linea(x, "15", "10")]), /no es de esta familia/);
+  await falla(acordar("30", [linea(i1, "15", "15"), linea(i2, "15", "15")]), /menor/);
+  await falla(acordar("-1", [linea(i1, "15", "0")]), /Revisa los montos/);
+  await falla(acordar("20", [linea(i1, "15", "10"), linea(i2, "15", "9")]), /debe sumar/);
+  await falla(acordar("20", [linea(i1, "15", "16"), linea(i2, "15", "4")]), /no puede quedar en más/);
+  await falla(acordar("10", [linea(i1, "15", "5"), linea(i1, "15", "5")]), /repetido/);
+  assert.equal((await uno(i1)).perdonadoUsd, "0.00", "un rechazo no deja nada a medias");
+  const veces = await Promise.allSettled([acordar("20", [linea(i1, "15", "10"), linea(i2, "15", "10")], "hermanos"), acordar("20", [linea(i1, "15", "10"), linea(i2, "15", "10")])]);
+  assert.equal(veces.filter((v) => v.status === "fulfilled").length, 1, "dos acuerdos a la vez: solo entra uno");
+  assert.deepEqual([(await uno(i1)).saldo, (await uno(i2)).saldo, (await uno(i1)).perdonadoUsd], ["10.00", "10.00", "5.00"]);
+  const r1 = await cobrar(h1.id, "20", [{ cargoId: i1, montoUsd: "10" }, { cargoId: i2, montoUsd: "10" }]);
+  assert.deepEqual([(await uno(i1)).estado, (await uno(i2)).estado, await recibidoTotal()], ["pagado", "pagado", 20]);
+  const [linea1] = (await db().select().from(reportesPago).where(eq(reportesPago.id, r1)))[0].detalle;
+  assert.deepEqual([linea1.descuento, linea1.abono], [5, undefined], "pagar el precio acordado no es un abono");
+  paso("dos inscripciones de $15 por $20: $10 y $10, se cobran completas y no entran acuerdos ajenos ni inválidos");
+
+  // Centavos, abono previo, cobro a la vez, por confirmar y total cero
+  const a1 = await cargo(h1.id, "15.50"), a2 = await cargo(h2.id, "10");
+  await cobrar(h1.id, "5.50", [{ cargoId: a1, montoUsd: "5.50" }]);
+  await acordar("12.35", [linea(a1, "10", "6.18"), linea(a2, "10", "6.17")]);
+  assert.deepEqual([(await uno(a1)).saldo, (await uno(a2)).saldo, (await uno(a1)).perdonadoUsd], ["6.18", "6.17", "3.82"]);
+  await acordar("10", [linea(a1, "6.18", "5"), linea(a2, "6.17", "5")]);
+  assert.equal((await uno(a1)).perdonadoUsd, "5.00", "el descuento se suma al anterior");
+  const carrera = await Promise.allSettled([acordar("5", [linea(a1, "5", "2.50"), linea(a2, "5", "2.50")]), cobrar(h1.id, "5", [{ cargoId: a1, montoUsd: "5" }])]);
+  assert.ok(carrera.some((v) => v.status === "fulfilled") && carrera.every((v) => v.status === "fulfilled" || v.reason instanceof e.ErrorEscuela));
+  assert.ok(Number((await uno(a1)).saldo) >= 0);
+  const p = await cargo(h1.id, "15");
+  await e.reportarPagoEscuela(pm(nora, [p]));
+  await falla(acordar("5", [linea(p, "15", "5")]), /por confirmar/);
+  const z = await cargo(h2.id, "15");
+  await acordar("0", [linea(z, "15", "0")]);
+  assert.deepEqual([(await uno(z)).estado, (await uno(z)).saldo, (await uno(z)).perdonadoUsd], ["pagado", "0.00", "15.00"]);
+  await e.quitarPerdon(z);
+  assert.deepEqual([(await uno(z)).estado, (await uno(z)).saldo], ["pendiente", "15.00"]);
+  await acordar("9", [linea(z, "15", "9")]);
+  await e.quitarPerdon(z);
+  assert.deepEqual([(await uno(z)).saldo, (await uno(z)).perdonadoUsd], ["15.00", "0.00"]);
+  paso("acuerdos con centavos y abonos previos, sin pasarse al cobrar a la vez; quitar el descuento devuelve el saldo");
+  await limpiar();
+}
+
 /** La migración de abonos sobre datos viejos, en una base aparte que se crea y se borra. */
 async function migracion() {
   const url = new URL(process.env.DATABASE_URL!);
@@ -424,6 +636,40 @@ async function migracion() {
   paso("la migración crea los abonos de lo ya pagado sin tocar ningún monto");
 }
 
+/** Las becas que ya existían quedan igual y sus cargos no cambian. */
+async function migracionBecas() {
+  const url = new URL(process.env.DATABASE_URL!);
+  assert.ok(["localhost", "127.0.0.1"].includes(url.hostname), "solo contra una base local");
+  const nombre = "anelo_migracion_prueba";
+  await db().execute(sql.raw(`DROP DATABASE IF EXISTS ${nombre}`));
+  await db().execute(sql.raw(`CREATE DATABASE ${nombre}`));
+  url.pathname = `/${nombre}`;
+  const pool = new pg.Pool({ connectionString: url.toString(), max: 1 });
+  const carpeta = await mkdtemp(path.join(tmpdir(), "anelo-mig-"));
+  try {
+    await cp("db/migraciones", carpeta, { recursive: true });
+    const diario = JSON.parse(await readFile(path.join(carpeta, "meta/_journal.json"), "utf8"));
+    const todas = diario.entries as { tag: string }[];
+    const corte = todas.findIndex((x) => x.tag === "0014_becas");
+    assert.ok(corte > 0);
+    await writeFile(path.join(carpeta, "meta/_journal.json"), JSON.stringify({ ...diario, entries: todas.slice(0, corte) }));
+    await migrate(drizzle(pool), { migrationsFolder: carpeta });
+    await pool.query(`INSERT INTO estudiantes (nombres, apellidos, estado, beca_pct) VALUES ('Becada', 'Vieja', 'activo', 50), ('Sin', 'Beca', 'activo', 0);
+      INSERT INTO cargos (estudiante_id, tipo, concepto, periodo, monto_usd, vence_el) VALUES
+        (1, 'mensualidad', 'M', '2026-01', 15, '2026-01-05'), (1, 'inscripcion', 'I', '2026', 20, '2026-01-05'), (2, 'mensualidad', 'M', '2026-01', 30, '2026-01-05')`);
+    await migrate(drizzle(pool), { migrationsFolder: "db/migraciones" });
+    const al = (await pool.query("SELECT beca_pct, beca_desde, beca_hasta, beca_mensualidad, beca_inscripcion FROM estudiantes ORDER BY id")).rows[0];
+    assert.deepEqual(Object.values(al), [50, "", "", true, false]);
+    const cs = (await pool.query("SELECT monto_usd::text AS m, beca_usd::text AS b, beca_en_monto AS v FROM cargos ORDER BY id")).rows;
+    assert.deepEqual(cs.map((c) => [c.m, c.b, c.v]), [["15.00", "0.00", true], ["20.00", "0.00", false], ["30.00", "0.00", false]]);
+  } finally {
+    await pool.end();
+    await rm(carpeta, { recursive: true, force: true });
+    await db().execute(sql.raw(`DROP DATABASE IF EXISTS ${nombre}`));
+  }
+  paso("la migración de becas deja las becas viejas sin fecha de fin y no toca ningún cargo");
+}
+
 async function main() {
   await db().execute(sql`TRUNCATE cargos, reportes_pago, estudiantes RESTART IDENTITY CASCADE`);
   await db().execute(sql`DELETE FROM usuarios WHERE correo LIKE '%@escuela.prueba'`);
@@ -453,12 +699,13 @@ async function main() {
   const a3 = await alumno("Retirado", luis, { estado: "retirado" });
   const a4 = await alumno("Beca total", luis, { estado: "activo", becaPct: 100 });
   const a5 = await alumno("Hijo de Luis", luis, { estado: "activo" });
-  assert.equal(await e.generarMensualidades(periodo, 5), 2);
+  assert.equal(await e.generarMensualidades(periodo, 5), 3);
   assert.equal(await e.generarMensualidades(periodo, 5), 0);
   await Promise.all(Array.from({ length: 5 }, () => e.generarMensualidades(periodo, 5)));
-  assert.equal(Number((await cargosDe(a2.id))[0].montoUsd), 15);
-  assert.equal((await cargosDe(a3.id)).length + (await cargosDe(a4.id)).length, 0);
-  assert.equal((await db().select().from(cargos).where(eq(cargos.tipo, "mensualidad"))).length, 3);
+  assert.deepEqual((await cargosDe(a2.id)).map((c) => [Number(c.montoUsd), Number(c.becaUsd), c.estado]), [[30, 15, "pendiente"]]);
+  assert.deepEqual((await cargosDe(a4.id)).map((c) => [Number(c.montoUsd), Number(c.becaUsd), c.estado]), [[30, 30, "pagado"]]);
+  assert.equal((await cargosDe(a3.id)).length, 0);
+  assert.equal((await db().select().from(cargos).where(eq(cargos.tipo, "mensualidad"))).length, 4);
   paso("mensualidades automáticas: no se duplican, aplican la beca y solo cubren a los activos");
 
   // Pago del representante
@@ -520,7 +767,9 @@ async function main() {
 
   await inscripciones(nivel.id, periodo, cargosDe);
   await cobros(nivel.id, admin, crearUsuario);
+  await becas(nivel.id, admin, crearUsuario);
   await migracion();
+  await migracionBecas();
 
   await db().execute(sql`TRUNCATE cargos, reportes_pago, estudiantes RESTART IDENTITY CASCADE`);
   await db().execute(sql`DELETE FROM usuarios WHERE correo LIKE '%@escuela.prueba'`);
